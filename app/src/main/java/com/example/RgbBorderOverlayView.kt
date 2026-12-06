@@ -3,15 +3,18 @@ package com.example
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
+import android.graphics.CornerPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import kotlin.math.hypot
@@ -21,6 +24,10 @@ class FixedHeightFrameLayout(
     context: Context,
     private val targetHeightPx: Int
 ) : FrameLayout(context) {
+
+    var glideInterceptHandler: ((MotionEvent) -> Boolean)? = null
+    var glideTouchHandler: ((MotionEvent) -> Boolean)? = null
+
     init {
         clipChildren = true
         clipToPadding = true
@@ -30,11 +37,25 @@ class FixedHeightFrameLayout(
         val fixedHeightSpec = MeasureSpec.makeMeasureSpec(targetHeightPx, MeasureSpec.EXACTLY)
         super.onMeasure(widthMeasureSpec, fixedHeightSpec)
     }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (glideInterceptHandler?.invoke(ev) == true) {
+            return true
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (glideTouchHandler?.invoke(event) == true) {
+            return true
+        }
+        return super.onTouchEvent(event)
+    }
 }
 
 /**
- * Draws smooth radial RGB waves strictly along the rounded borders and corners of every key.
- * Supports sequential Blue -> Red -> Green waves and additive multi-color glow when waves overlap.
+ * Draws smooth, slow, ultra-thin radial RGB waves strictly along the rounded borders
+ * of every key plus an additive multi-color glow trail for Glide Typing.
  */
 class RgbBorderOverlayView(
     context: Context,
@@ -48,36 +69,63 @@ class RgbBorderOverlayView(
         val colors: IntArray
     )
 
+    private data class TrailPoint(
+        val x: Float,
+        val y: Float,
+        val timeMs: Long
+    )
+
     private val activeWaves = mutableListOf<Wave>()
+    private val trailPoints = mutableListOf<TrailPoint>()
+    private var trailAccentColor: Int = AndroidColor.parseColor("#00E5FF")
+
     private val density = context.resources.displayMetrics.density
     private val cornerRadiusPx = 8f * density
-    private val bandWidthPx = 235f * density
-    private val waveDurationMs = 1550f
-    private val ambientCycleMs = 7000L
+    private val bandWidthPx = 220f * density
+    private val waveDurationMs = 2600f
+    private val ambientCycleMs = 11500L
+    private val trailLifetimeMs = 520L
 
     private var ambientColors: IntArray = KeyboardThemes.all[0].waveColorsInt
     private var ambientShader: LinearGradient? = null
     private var ambientShaderWidth: Float = 0f
     private val ambientMatrix = Matrix()
 
+    // Sleek, crisp, ultra-thin borders per user feedback
     private val ambientBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.0f * density
+        strokeWidth = 0.65f * density
     }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.55f * density
+        strokeWidth = 0.90f * density
         xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
     }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.8f * density
+        strokeWidth = 1.65f * density
         xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
     }
     private val pressedBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.8f * density
+        strokeWidth = 1.15f * density
     }
+
+    private val trailOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 6.5f * density
+        pathEffect = CornerPathEffect(12f * density)
+    }
+    private val trailCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 2.6f * density
+        pathEffect = CornerPathEffect(12f * density)
+    }
+    private val trailPath = Path()
 
     private var pressedKeyRect: RectF? = null
     private var pressedKeyColor: Int = AndroidColor.CYAN
@@ -130,6 +178,20 @@ class RgbBorderOverlayView(
         postInvalidateOnAnimation()
     }
 
+    fun addGlidePoint(x: Float, y: Float, accentColor: Int) {
+        trailAccentColor = accentColor
+        trailPoints.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
+        if (trailPoints.size > 48) {
+            trailPoints.removeAt(0)
+        }
+        postInvalidateOnAnimation()
+    }
+
+    fun clearGlideTrail() {
+        trailPoints.clear()
+        postInvalidateOnAnimation()
+    }
+
     private fun computeRectRelativeToOverlay(view: View, outRect: RectF): Boolean {
         if (view.width <= 0 || view.height <= 0) return false
         var left = 0f
@@ -154,112 +216,131 @@ class RgbBorderOverlayView(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val keyViews = keyViewsProvider()
-        if (keyViews.isEmpty()) return
-
-        val keyRects = ArrayList<RectF>(keyViews.size)
-        for (v in keyViews) {
-            if (v.visibility != VISIBLE) continue
-            val r = RectF()
-            if (computeRectRelativeToOverlay(v, r)) {
-                keyRects.add(r)
-            }
-        }
-        if (keyRects.isEmpty()) return
-
         val now = SystemClock.uptimeMillis()
-        val w = width.toFloat().coerceAtLeast(1f)
-        val h = height.toFloat().coerceAtLeast(1f)
 
-        // 1. Subtle slow ambient drift along key borders
-        val spanW = w * 1.35f
-        if (ambientShader == null || ambientShaderWidth != spanW) {
-            ambientShader = LinearGradient(
-                0f, 0f,
-                spanW, h * 0.35f,
-                ambientColors,
-                null,
-                Shader.TileMode.REPEAT
-            )
-            ambientShaderWidth = spanW
-        }
-        val ambientPhase = (now % ambientCycleMs).toFloat() / ambientCycleMs.toFloat()
-        ambientMatrix.setTranslate(ambientPhase * spanW, 0f)
-        ambientShader?.setLocalMatrix(ambientMatrix)
-
-        ambientBorderPaint.shader = ambientShader
-        ambientBorderPaint.alpha = 52
-        for (rect in keyRects) {
-            tempRect.set(rect)
-            canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, ambientBorderPaint)
-        }
-
-        // 2. Active sequential Blue / Red / Green radial waves combining via ADD blend
-        val maxDist = hypot(w, h) * 1.15f
-        val iterator = activeWaves.iterator()
-        while (iterator.hasNext()) {
-            val wave = iterator.next()
-            val elapsed = (now - wave.startTimeMs).toFloat()
-            if (elapsed >= waveDurationMs) {
-                iterator.remove()
-                continue
+        if (keyViews.isNotEmpty()) {
+            val keyRects = ArrayList<RectF>(keyViews.size)
+            for (v in keyViews) {
+                if (v.visibility != VISIBLE) continue
+                val r = RectF()
+                if (computeRectRelativeToOverlay(v, r)) {
+                    keyRects.add(r)
+                }
             }
 
-            val progress = (elapsed / waveDurationMs).coerceIn(0f, 1f)
-            val eased = 1f - (1f - progress).pow(1.45f)
-            val frontRadius = eased * maxDist
-            val outerRadius = (frontRadius + bandWidthPx * 0.5f).coerceAtLeast(2f)
-            val innerRadius = (frontRadius - bandWidthPx * 0.65f).coerceAtLeast(0f)
+            if (keyRects.isNotEmpty()) {
+                val w = width.toFloat().coerceAtLeast(1f)
+                val h = height.toFloat().coerceAtLeast(1f)
 
-            val alphaFactor = when {
-                progress < 0.25f -> 1f
-                else -> (1f - ((progress - 0.25f) / 0.75f)).coerceIn(0f, 1f)
-            }
+                // 1. Slow, thin, subtle ambient drift along key borders
+                val spanW = w * 1.35f
+                if (ambientShader == null || ambientShaderWidth != spanW) {
+                    ambientShader = LinearGradient(
+                        0f, 0f,
+                        spanW, h * 0.35f,
+                        ambientColors,
+                        null,
+                        Shader.TileMode.REPEAT
+                    )
+                    ambientShaderWidth = spanW
+                }
+                val ambientPhase = (now % ambientCycleMs).toFloat() / ambientCycleMs.toFloat()
+                ambientMatrix.setTranslate(ambientPhase * spanW, 0f)
+                ambientShader?.setLocalMatrix(ambientMatrix)
 
-            val n = wave.colors.size
-            val shaderColors = IntArray(n + 2)
-            val shaderStops = FloatArray(n + 2)
+                ambientBorderPaint.shader = ambientShader
+                ambientBorderPaint.alpha = 44
+                for (rect in keyRects) {
+                    tempRect.set(rect)
+                    canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, ambientBorderPaint)
+                }
 
-            val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.90f)
-            val span = (1f - startStop).coerceAtLeast(0.10f)
+                // 2. Slow, smooth radial Blue/Red/Green waves with additive overlap glow
+                val maxDist = hypot(w, h) * 1.15f
+                val iterator = activeWaves.iterator()
+                while (iterator.hasNext()) {
+                    val wave = iterator.next()
+                    val elapsed = (now - wave.startTimeMs).toFloat()
+                    if (elapsed >= waveDurationMs) {
+                        iterator.remove()
+                        continue
+                    }
 
-            shaderColors[0] = AndroidColor.TRANSPARENT
-            shaderStops[0] = startStop
+                    val progress = (elapsed / waveDurationMs).coerceIn(0f, 1f)
+                    val eased = 1f - (1f - progress).pow(1.35f)
+                    val frontRadius = eased * maxDist
+                    val outerRadius = (frontRadius + bandWidthPx * 0.5f).coerceAtLeast(2f)
+                    val innerRadius = (frontRadius - bandWidthPx * 0.65f).coerceAtLeast(0f)
 
-            for (i in 0 until n) {
-                shaderColors[i + 1] = wave.colors[i]
-                val t = (i + 0.5f) / n.toFloat()
-                shaderStops[i + 1] = (startStop + t * span * 0.92f).coerceIn(startStop, 0.99f)
-            }
+                    val alphaFactor = when {
+                        progress < 0.25f -> 1f
+                        else -> (1f - ((progress - 0.25f) / 0.75f)).coerceIn(0f, 1f)
+                    }
 
-            shaderColors[n + 1] = AndroidColor.TRANSPARENT
-            shaderStops[n + 1] = 1f
+                    val n = wave.colors.size
+                    val shaderColors = IntArray(n + 2)
+                    val shaderStops = FloatArray(n + 2)
 
-            val shader = RadialGradient(
-                wave.cx,
-                wave.cy,
-                outerRadius,
-                shaderColors,
-                shaderStops,
-                Shader.TileMode.CLAMP
-            )
+                    val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.90f)
+                    val span = (1f - startStop).coerceAtLeast(0.10f)
 
-            glowPaint.shader = shader
-            glowPaint.alpha = (alphaFactor * 55f).toInt().coerceIn(0, 255)
+                    shaderColors[0] = AndroidColor.TRANSPARENT
+                    shaderStops[0] = startStop
 
-            borderPaint.shader = shader
-            borderPaint.alpha = (alphaFactor * 215f).toInt().coerceIn(0, 255)
+                    for (i in 0 until n) {
+                        shaderColors[i + 1] = wave.colors[i]
+                        val t = (i + 0.5f) / n.toFloat()
+                        shaderStops[i + 1] = (startStop + t * span * 0.92f).coerceIn(startStop, 0.99f)
+                    }
 
-            for (rect in keyRects) {
-                tempRect.set(rect)
-                canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, glowPaint)
-                canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+                    shaderColors[n + 1] = AndroidColor.TRANSPARENT
+                    shaderStops[n + 1] = 1f
+
+                    val shader = RadialGradient(
+                        wave.cx,
+                        wave.cy,
+                        outerRadius,
+                        shaderColors,
+                        shaderStops,
+                        Shader.TileMode.CLAMP
+                    )
+
+                    glowPaint.shader = shader
+                    glowPaint.alpha = (alphaFactor * 42f).toInt().coerceIn(0, 255)
+
+                    borderPaint.shader = shader
+                    borderPaint.alpha = (alphaFactor * 200f).toInt().coerceIn(0, 255)
+
+                    for (rect in keyRects) {
+                        tempRect.set(rect)
+                        canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, glowPaint)
+                        canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+                    }
+                }
             }
         }
 
         pressedKeyRect?.let { r ->
             pressedBorderPaint.color = pressedKeyColor
-            pressedBorderPaint.alpha = 200
+            pressedBorderPaint.alpha = 185
             canvas.drawRoundRect(r, cornerRadiusPx, cornerRadiusPx, pressedBorderPaint)
+        }
+
+        // 3. Glide Typing Neon Swipe Trail
+        trailPoints.removeAll { now - it.timeMs > trailLifetimeMs }
+        if (trailPoints.size >= 2) {
+            trailPath.reset()
+            trailPath.moveTo(trailPoints[0].x, trailPoints[0].y)
+            for (i in 1 until trailPoints.size) {
+                trailPath.lineTo(trailPoints[i].x, trailPoints[i].y)
+            }
+            trailOuterPaint.color = trailAccentColor
+            trailOuterPaint.alpha = 95
+            canvas.drawPath(trailPath, trailOuterPaint)
+
+            trailCorePaint.color = AndroidColor.WHITE
+            trailCorePaint.alpha = 210
+            canvas.drawPath(trailPath, trailCorePaint)
         }
 
         if (isShown) {

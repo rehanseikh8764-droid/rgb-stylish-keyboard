@@ -1,8 +1,12 @@
 package com.example
 
+import kotlin.math.hypot
+
 /**
- * On-device Hinglish -> Accurate Hindi Devanagari transliterator
- * and Hinglish -> Pure Natural English translator.
+ * On-device Hinglish -> Exact Hindi Devanagari transliterator,
+ * Hinglish -> Pure Natural English translator,
+ * Prefix / Fuzzy Auto-Suggestion engine,
+ * and QWERTY Glide (Swipe) Typing decoder.
  */
 object HinglishTranslator {
 
@@ -16,7 +20,7 @@ object HinglishTranslator {
         val suggestions: List<String>
     )
 
-    // Curated exact Hindi spellings for the most common Hinglish words
+    // Curated exact Hindi spellings for Hinglish & common English words written in Hindi
     private val hindiDict: Map<String, List<String>> = mapOf(
         // Pronouns & particles
         "mai" to listOf("मैं", "मई"),
@@ -130,11 +134,11 @@ object HinglishTranslator {
         "pehle" to listOf("पहले"),
         "pahle" to listOf("पहले"),
         "baad" to listOf("बाद"),
-        "bad" to listOf("बाद"),
+        "bad" to listOf("बैड", "बाद"),
         "liye" to listOf("लिए"),
         "lie" to listOf("लिए"),
 
-        // Auxiliary & common verbs
+        // Auxiliary & common Hindi verbs
         "hai" to listOf("है"),
         "hain" to listOf("हैं"),
         "hu" to listOf("हूँ"),
@@ -143,7 +147,7 @@ object HinglishTranslator {
         "ho" to listOf("हो"),
         "tha" to listOf("था"),
         "thi" to listOf("थी"),
-        "the" to listOf("थे"),
+        "the" to listOf("थे", "द"),
         "hoga" to listOf("होगा"),
         "hogi" to listOf("होगी"),
         "honge" to listOf("होंगे"),
@@ -250,7 +254,7 @@ object HinglishTranslator {
         "padho" to listOf("पढ़ो"),
         "padhna" to listOf("पढ़ना"),
 
-        // Common nouns, adjectives & expressions
+        // Hindi nouns & expressions
         "bhai" to listOf("भाई"),
         "bhaiya" to listOf("भैया"),
         "behen" to listOf("बहन"),
@@ -292,7 +296,6 @@ object HinglishTranslator {
         "humesha" to listOf("हमेशा"),
         "hamesha" to listOf("हमेशा"),
         "kabhi" to listOf("कभी"),
-        "sabhi" to listOf("सभी"),
         "sahi" to listOf("सही"),
         "galat" to listOf("ग़लत"),
         "badiya" to listOf("बढ़िया"),
@@ -339,16 +342,8 @@ object HinglishTranslator {
         "aisa" to listOf("ऐसा"),
         "aise" to listOf("ऐसे"),
         "sabse" to listOf("सबसे"),
-        "sir" to listOf("सर"),
-        "madam" to listOf("मैडम"),
-        "beta" to listOf("बेटा"),
-        "beti" to listOf("बेटी"),
-        "mummy" to listOf("मम्मी"),
-        "papa" to listOf("पापा"),
-        "maa" to listOf("माँ"),
         "desh" to listOf("देश"),
         "gaana" to listOf("गाना"),
-        "gana" to listOf("गाना"),
         "mausam" to listOf("मौसम"),
         "baarish" to listOf("बारिश"),
         "dhoop" to listOf("धूप"),
@@ -359,7 +354,6 @@ object HinglishTranslator {
         "teen" to listOf("तीन"),
         "char" to listOf("चार"),
         "paanch" to listOf("पाँच"),
-        "chhe" to listOf("छह"),
         "saat" to listOf("सात"),
         "aath" to listOf("आठ"),
         "nau" to listOf("नौ"),
@@ -367,39 +361,325 @@ object HinglishTranslator {
         "sau" to listOf("सौ"),
         "hazaar" to listOf("हज़ार"),
 
-        // Tech & everyday borrowed Hindi words
+        // Exact Hindi transliterations of English words (dog -> डॉग, cat -> कैट, etc.)
+        "dog" to listOf("डॉग"),
+        "dogs" to listOf("डॉग्स"),
+        "cat" to listOf("कैट"),
+        "cats" to listOf("कैट्स"),
+        "bat" to listOf("बैट"),
+        "rat" to listOf("रैट"),
+        "hat" to listOf("हैट"),
+        "mat" to listOf("मैट"),
+        "fat" to listOf("फैट"),
+        "chat" to listOf("चैट"),
+        "flat" to listOf("फ्लैट"),
+        "bag" to listOf("बैग"),
+        "tag" to listOf("टैग"),
+        "sad" to listOf("सैड"),
+        "mad" to listOf("मैड"),
+        "dad" to listOf("डैड"),
+        "man" to listOf("मैन"),
+        "fan" to listOf("फैन"),
+        "van" to listOf("वैन"),
+        "can" to listOf("कैन"),
+        "pan" to listOf("पैन"),
+        "plan" to listOf("प्लैन"),
+        "cap" to listOf("कैप"),
+        "map" to listOf("मैप"),
+        "tap" to listOf("टैप"),
+        "lap" to listOf("लैप"),
         "app" to listOf("ऐप"),
-        "update" to listOf("अपडेट"),
+        "apps" to listOf("ऐप्स"),
+        "apple" to listOf("ऐपल"),
+        "happy" to listOf("हैप्पी"),
+        "bank" to listOf("बैंक"),
+        "cash" to listOf("कैश"),
+        "back" to listOf("बैक"),
+        "black" to listOf("ब्लैक"),
+        "pack" to listOf("पैक"),
+        "track" to listOf("ट्रैक"),
+        "dance" to listOf("डांस"),
+        "chance" to listOf("चांस"),
+        "box" to listOf("बॉक्स"),
+        "fox" to listOf("फ़ॉक्स"),
+        "hot" to listOf("हॉट"),
+        "pot" to listOf("पॉट"),
+        "top" to listOf("टॉप"),
+        "stop" to listOf("स्टॉप"),
+        "shop" to listOf("शॉप"),
+        "copy" to listOf("कॉपी"),
+        "coffee" to listOf("कॉफ़ी"),
+        "doctor" to listOf("डॉक्टर"),
+        "hospital" to listOf("हॉस्पिटल"),
+        "college" to listOf("कॉलेज"),
+        "school" to listOf("स्कूल"),
+        "office" to listOf("ऑफ़िस"),
+        "offer" to listOf("ऑफ़र"),
+        "online" to listOf("ऑनलाइन"),
+        "offline" to listOf("ऑफ़लाइन"),
+        "boss" to listOf("बॉस"),
+        "job" to listOf("जॉब"),
+        "song" to listOf("सॉन्ग"),
+        "long" to listOf("लॉन्ग"),
+        "strong" to listOf("स्ट्रॉन्ग"),
+        "wrong" to listOf("रॉन्ग"),
+        "lock" to listOf("लॉक"),
+        "clock" to listOf("क्लॉक"),
+        "block" to listOf("ब्लॉक"),
+        "rock" to listOf("रॉक"),
+        "body" to listOf("बॉडी"),
+        "boy" to listOf("बॉय"),
+        "toy" to listOf("टॉय"),
+        "girl" to listOf("गर्ल"),
+        "world" to listOf("वर्ल्ड"),
+        "word" to listOf("वर्ड"),
+        "work" to listOf("वर्क"),
+        "good" to listOf("गुड"),
+        "food" to listOf("फ़ूड"),
+        "book" to listOf("बुक"),
+        "look" to listOf("लुक"),
+        "cook" to listOf("कुक"),
+        "cool" to listOf("कूल"),
+        "room" to listOf("रूम"),
+        "moon" to listOf("मून"),
+        "soon" to listOf("सून"),
+        "noon" to listOf("नून"),
+        "morning" to listOf("मॉर्निंग"),
+        "evening" to listOf("इवनिंग"),
+        "night" to listOf("नाइट"),
+        "light" to listOf("लाइट"),
+        "right" to listOf("राइट"),
+        "bright" to listOf("ब्राइट"),
+        "white" to listOf("व्हाइट"),
+        "red" to listOf("रेड"),
+        "blue" to listOf("ब्लू"),
+        "green" to listOf("ग्रीन"),
+        "yellow" to listOf("येलो"),
+        "pink" to listOf("पिंक"),
+        "color" to listOf("कलर"),
+        "colour" to listOf("कलर"),
+        "love" to listOf("लव"),
+        "like" to listOf("लाइक"),
+        "life" to listOf("लाइफ"),
+        "time" to listOf("टाइम"),
+        "line" to listOf("लाइन"),
+        "fine" to listOf("फाइन"),
+        "mine" to listOf("माइन"),
+        "nice" to listOf("नाइस"),
+        "price" to listOf("प्राइस"),
+        "home" to listOf("होम"),
+        "phone" to listOf("फ़ोन"),
+        "mobile" to listOf("मोबाइल"),
+        "camera" to listOf("कैमरा"),
+        "laptop" to listOf("लैपटॉप"),
+        "computer" to listOf("कंप्यूटर"),
         "keyboard" to listOf("कीबोर्ड"),
         "setting" to listOf("सेटिंग"),
         "settings" to listOf("सेटिंग्स"),
+        "update" to listOf("अपडेट"),
+        "upload" to listOf("अपलोड"),
+        "download" to listOf("डाउनलोड"),
+        "install" to listOf("इंस्टॉल"),
         "video" to listOf("वीडियो"),
         "photo" to listOf("फ़ोटो"),
+        "movie" to listOf("मूवी"),
+        "music" to listOf("म्यूजिक"),
+        "game" to listOf("गेम"),
+        "play" to listOf("प्ले"),
+        "name" to listOf("नेम"),
+        "same" to listOf("सेम"),
+        "date" to listOf("डेट"),
+        "late" to listOf("लेट"),
+        "gate" to listOf("गेट"),
+        "rate" to listOf("रेट"),
+        "wait" to listOf("वेट"),
+        "make" to listOf("मेक"),
+        "take" to listOf("टेक"),
+        "cake" to listOf("केक"),
+        "face" to listOf("फेस"),
+        "page" to listOf("पेज"),
+        "save" to listOf("सेव"),
+        "car" to listOf("कार"),
+        "bike" to listOf("बाइक"),
+        "bus" to listOf("बस"),
+        "train" to listOf("ट्रेन"),
+        "road" to listOf("रोड"),
+        "city" to listOf("सिटी"),
+        "water" to listOf("वॉटर"),
+        "milk" to listOf("मिल्क"),
+        "tea" to listOf("टी"),
+        "table" to listOf("टेबल"),
+        "chair" to listOf("चेयर"),
+        "door" to listOf("डोर"),
+        "window" to listOf("विंडो"),
+        "bed" to listOf("बेड"),
+        "pen" to listOf("पेन"),
+        "brother" to listOf("ब्रदर"),
+        "sister" to listOf("सिस्टर"),
+        "friend" to listOf("फ्रेंड"),
+        "friends" to listOf("फ्रेंड्स"),
+        "family" to listOf("फैमिली"),
+        "baby" to listOf("बेबी"),
+        "king" to listOf("किंग"),
+        "queen" to listOf("क्वीन"),
+        "sir" to listOf("सर"),
+        "madam" to listOf("मैडम"),
+        "teacher" to listOf("टीचर"),
+        "student" to listOf("स्टूडेंट"),
+        "super" to listOf("सुपर"),
+        "best" to listOf("बेस्ट"),
+        "fast" to listOf("फ़ास्ट"),
+        "slow" to listOf("स्लो"),
+        "smart" to listOf("स्मार्ट"),
+        "pro" to listOf("प्रो"),
+        "professional" to listOf("प्रोफेशनल"),
+        "profile" to listOf("प्रोफ़ाइल"),
+        "profit" to listOf("प्रॉफ़िट"),
+        "program" to listOf("प्रोग्राम"),
+        "project" to listOf("प्रोजेक्ट"),
+        "problem" to listOf("प्रॉब्लम"),
+        "progress" to listOf("प्रोग्रेस"),
+        "process" to listOf("प्रोसेस"),
+        "perfect" to listOf("परफेक्ट"),
+        "beautiful" to listOf("ब्यूटीफुल"),
+        "important" to listOf("इंपॉर्टेंट"),
+        "understand" to listOf("अंडरस्टैंड"),
+        "birthday" to listOf("बर्थडे"),
+        "party" to listOf("पार्टी"),
+        "welcome" to listOf("वेलकम"),
+        "awesome" to listOf("ऑसम"),
+        "amazing" to listOf("अमेज़िंग"),
         "message" to listOf("मेसेज"),
-        "phone" to listOf("फ़ोन"),
-        "mobile" to listOf("मोबाइल"),
+        "status" to listOf("स्टेटस"),
+        "story" to listOf("स्टोरी"),
+        "post" to listOf("पोस्ट"),
+        "share" to listOf("शेयर"),
+        "comment" to listOf("कमेंट"),
+        "subscribe" to listOf("सब्सक्राइब"),
+        "channel" to listOf("चैनल"),
+        "whatsapp" to listOf("व्हाट्सऐप"),
+        "instagram" to listOf("इंस्टाग्राम"),
+        "facebook" to listOf("फेसबुक"),
+        "youtube" to listOf("यूट्यूब"),
+        "google" to listOf("गूगल"),
         "internet" to listOf("इंटरनेट"),
-        "color" to listOf("कलर"),
-        "colour" to listOf("कलर"),
+        "screen" to listOf("स्क्रीन"),
+        "screenshot" to listOf("स्क्रीनशॉट"),
+        "recording" to listOf("रिकॉर्डिंग"),
         "typing" to listOf("टाइपिंग"),
         "type" to listOf("टाइप"),
         "letter" to listOf("लेटर"),
         "number" to listOf("नंबर"),
-        "screen" to listOf("स्क्रीन"),
-        "recording" to listOf("रिकॉर्डिंग"),
-        "screenshot" to listOf("स्क्रीनशॉट"),
-        "time" to listOf("टाइम"),
+        "smile" to listOf("स्माइल"),
+        "reply" to listOf("रिप्लाई"),
+        "call" to listOf("कॉल"),
+        "help" to listOf("हेल्प"),
+        "money" to listOf("मनी"),
+        "free" to listOf("फ़्री"),
         "please" to listOf("प्लीज़"),
         "sorry" to listOf("सॉरी"),
         "thank" to listOf("थैंक"),
         "thanks" to listOf("थैंक्स"),
         "hello" to listOf("हेलो"),
+        "hi" to listOf("हाय", "ही"),
         "bye" to listOf("बाय"),
         "okay" to listOf("ओके"),
-        "ok" to listOf("ओके")
+        "ok" to listOf("ओके"),
+        "today" to listOf("टुडे"),
+        "tomorrow" to listOf("टुमॉरो"),
+        "yesterday" to listOf("यस्टरडे"),
+        "sunday" to listOf("संडे"),
+        "monday" to listOf("मंडे"),
+        "tuesday" to listOf("ट्यूज़डे"),
+        "wednesday" to listOf("वेडनेसडे"),
+        "thursday" to listOf("थर्सडे"),
+        "friday" to listOf("फ्राइडे"),
+        "saturday" to listOf("सैटरडे"),
+        "heart" to listOf("हार्ट"),
+        "mind" to listOf("माइंड"),
+        "head" to listOf("हेड"),
+        "hand" to listOf("हैंड"),
+        "house" to listOf("हाउस"),
+        "mouse" to listOf("माउस"),
+        "sound" to listOf("साउंड"),
+        "power" to listOf("पावर"),
+        "system" to listOf("सिस्टम"),
+        "language" to listOf("लैंग्वेज"),
+        "translate" to listOf("ट्रांसलेट"),
+        "everything" to listOf("एवरीथिंग"),
+        "something" to listOf("समथिंग"),
+        "nothing" to listOf("नथिंग"),
+        "remember" to listOf("रिमेंबर"),
+        "continue" to listOf("कंटिन्यू"),
+        "complete" to listOf("कम्प्लीट"),
+        "question" to listOf("क्वेश्चन"),
+        "answer" to listOf("आंसर")
     )
 
-    // Complete high-frequency Hinglish phrases -> Pure natural English
+    // Autocomplete & Glide Typing Vocabulary (English + Hinglish common words)
+    private val suggestionVocab: List<String> = listOf(
+        "professional", "profile", "profit", "program", "project", "problem", "progress",
+        "process", "promise", "protect", "provide", "proper", "probably", "product",
+        "bhai", "bhaiya", "bahut", "badiya", "badhiya", "batao", "bataya", "bhejo", "bheja",
+        "birthday", "beautiful", "brother", "believe", "between", "because", "better", "best",
+        "business", "battery", "breakfast", "bright", "black", "blue", "book", "bank",
+        "cat", "call", "camera", "cancel", "change", "channel", "check", "college", "color",
+        "come", "coming", "comment", "complete", "computer", "confirm", "connect", "contact",
+        "continue", "control", "cool", "copy", "correct", "could", "create", "cute",
+        "dance", "dark", "data", "date", "default", "delete", "delivery", "design", "detail",
+        "different", "dinner", "doctor", "document", "dog", "doing", "done", "dost", "download",
+        "dream", "drive",
+        "early", "easy", "edit", "email", "english", "enjoy", "enough", "enter", "evening",
+        "every", "everyone", "everything", "exact", "exactly", "example", "excellent", "excuse",
+        "facebook", "family", "fantastic", "fast", "father", "favorite", "feature", "feeling",
+        "final", "finally", "find", "fine", "finish", "first", "follow", "food", "forget",
+        "forward", "free", "friend", "friends", "funny", "future",
+        "game", "ghar", "girl", "give", "glide", "going", "good", "google", "great", "green", "group",
+        "haan", "haal", "happy", "have", "heart", "hello", "help", "hindi", "hinglish", "holiday",
+        "home", "hope", "hospital", "hotel", "hour", "house", "how", "humesha",
+        "idea", "important", "india", "information", "inside", "instagram", "install", "internet",
+        "jaldi", "january", "just",
+        "kahan", "kaise", "karna", "karo", "karke", "keep", "keyboard", "khana", "khush", "king",
+        "know", "kuch", "kya", "kyunki",
+        "language", "laptop", "late", "later", "learn", "leave", "lekin", "letter", "life", "light",
+        "like", "line", "link", "listen", "little", "live", "location", "lock", "login", "long",
+        "look", "love", "lovely", "lunch",
+        "madam", "main", "make", "manage", "market", "mast", "match", "matlab", "matter",
+        "mausam", "maybe", "meeting", "member", "memory", "mere", "meri", "mera", "message",
+        "milk", "minute", "miss", "mobile", "moment", "money", "month", "more", "morning",
+        "mother", "movie", "much", "mujhe", "music",
+        "naam", "nahi", "name", "namaste", "natural", "near", "need", "network", "never",
+        "news", "next", "nice", "night", "nothing", "notice", "number",
+        "office", "offer", "offline", "okay", "online", "open", "opinion", "option", "order", "other",
+        "paani", "page", "paisa", "paise", "party", "password", "people", "perfect", "person",
+        "phone", "photo", "picture", "pink", "place", "plan", "play", "please", "point", "post",
+        "power", "practice", "present", "price", "print", "private", "public", "pyar",
+        "quality", "queen", "question", "quick", "quickly", "quite",
+        "raha", "rahe", "rahi", "rain", "read", "ready", "real", "really", "reason", "receive",
+        "record", "recording", "red", "remember", "reply", "report", "request", "result",
+        "return", "review", "right", "road", "room", "running",
+        "sabhi", "sad", "safe", "sahi", "samajh", "same", "samay", "save", "school", "screen",
+        "screenshot", "search", "second", "select", "send", "service", "setting", "settings",
+        "share", "shop", "short", "should", "show", "shukriya", "simple", "since", "sister",
+        "sleep", "slow", "small", "smart", "smile", "social", "software", "some", "someone",
+        "something", "sometimes", "song", "soon", "sorry", "sound", "special", "speed", "start",
+        "status", "still", "stop", "story", "strong", "student", "study", "style", "subah",
+        "subscribe", "success", "suggest", "suggestion", "super", "support", "sure", "sweet", "system",
+        "table", "take", "talk", "teacher", "team", "tell", "text", "thank", "thanks", "that",
+        "theek", "their", "them", "then", "there", "these", "they", "thik", "thing", "think",
+        "this", "thought", "time", "today", "together", "tomorrow", "tonight", "topic", "total",
+        "touch", "track", "train", "translate", "translation", "travel", "true", "trust", "tumhara",
+        "type", "typing",
+        "under", "understand", "unit", "until", "update", "upload", "useful", "user", "usually",
+        "very", "video", "view", "village", "visit", "voice",
+        "wait", "want", "watch", "water", "weather", "website", "weekend", "welcome", "well",
+        "whatsapp", "what", "when", "where", "which", "while", "white", "who", "why", "will",
+        "window", "with", "without", "woman", "wonderful", "word", "work", "working", "world",
+        "worry", "would", "write", "wrong",
+        "yaar", "yahan", "yellow", "yesterday", "your", "youtube", "you",
+        "zaroor", "zindagi", "zone", "zyada"
+    ).distinct()
+
     private val phraseToEnglish: LinkedHashMap<String, String> = linkedMapOf(
         "kya haal hai" to "How are you?",
         "kya hal hai" to "How are you?",
@@ -478,7 +758,6 @@ object HinglishTranslator {
         "ho gaya" to "It is done"
     )
 
-    // Individual Hinglish -> English lexicon for smart word/clause translation
     private val wordToEnglish: Map<String, String> = mapOf(
         "mai" to "I", "main" to "I", "hum" to "we", "ham" to "we",
         "tum" to "you", "tu" to "you", "aap" to "you",
@@ -486,7 +765,7 @@ object HinglishTranslator {
         "mera" to "my", "meri" to "my", "mere" to "my",
         "tera" to "your", "tumhara" to "your", "aapka" to "your",
         "hamara" to "our", "hamari" to "our",
-        "uska" to "his/her", "iska" to "its",
+        "uska" to "his", "iska" to "its",
         "mujhe" to "me", "mujhko" to "to me", "tumhe" to "you", "hume" to "us",
         "bhai" to "brother", "bhaiya" to "brother", "behen" to "sister", "dost" to "friend", "yaar" to "buddy",
         "naam" to "name", "ghar" to "home", "kaam" to "work", "samay" to "time", "waqt" to "time",
@@ -503,7 +782,7 @@ object HinglishTranslator {
         "jaldi" to "quickly", "dheere" to "slowly",
         "acha" to "good", "achha" to "good", "accha" to "good", "badiya" to "great", "badhiya" to "great",
         "mast" to "awesome", "theek" to "fine", "thik" to "fine", "sahi" to "correct", "galat" to "wrong",
-        "nava" to "new", "naya" to "new", "purana" to "old", "bada" to "big", "chhota" to "small",
+        "naya" to "new", "purana" to "old", "bada" to "big", "chhota" to "small",
         "nahi" to "not", "nahin" to "not", "mat" to "don't", "haan" to "yes", "ha" to "yes",
         "sab" to "all", "kuch" to "something", "koi" to "anyone",
         "me" to "in", "mein" to "in", "par" to "on", "pe" to "on", "se" to "from",
@@ -530,33 +809,194 @@ object HinglishTranslator {
         "baar" to "time", "ek" to "one", "do" to "two", "teen" to "three", "char" to "four"
     )
 
-    fun transliterateToHindi(rawWord: String): HindiCandidates {
+    // QWERTY coordinates for Glide Typing proximity scoring
+    private val qwertyCoords: Map<Char, Pair<Float, Float>> = buildMap {
+        "qwertyuiop".forEachIndexed { idx, ch -> put(ch, idx.toFloat() to 0f) }
+        "asdfghjkl".forEachIndexed { idx, ch -> put(ch, idx + 0.5f to 1f) }
+        "zxcvbnm".forEachIndexed { idx, ch -> put(ch, idx + 1.5f to 2f) }
+    }
+
+    private fun keyDist(a: Char, b: Char): Float {
+        val ca = qwertyCoords[a] ?: return 99f
+        val cb = qwertyCoords[b] ?: return 99f
+        return hypot(ca.first - cb.first, ca.second - cb.second)
+    }
+
+    private fun collapseConsecutiveChars(s: String): String {
+        if (s.isEmpty()) return s
+        val sb = StringBuilder()
+        var prev = '\u0000'
+        for (c in s) {
+            if (c != prev) {
+                sb.append(c)
+                prev = c
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Returns prefix & typo-tolerant auto-suggestions for any partial word.
+     * E.g. "proff" -> ["professional", "profile", "profit"]
+     */
+    fun suggestWordCompletions(prefix: String, limit: Int = 3): List<String> {
+        val lower = prefix.trim().lowercase()
+        if (lower.isEmpty()) return emptyList()
+
+        val exactStarts = suggestionVocab.filter { it.startsWith(lower) && it != lower }
+        if (exactStarts.size >= limit) {
+            return exactStarts.take(limit)
+        }
+
+        val collapsedPrefix = collapseConsecutiveChars(lower)
+        val fuzzyCollapsed = suggestionVocab.filter { word ->
+            val collapsedWord = collapseConsecutiveChars(word)
+            word != lower && (
+                collapsedWord.startsWith(collapsedPrefix) ||
+                    (lower.length >= 3 && word.startsWith(lower.take(3)) && levenshteinPrefixScore(lower, word) <= 2)
+                )
+        }
+
+        return (exactStarts + fuzzyCollapsed).distinct().take(limit)
+    }
+
+    private fun levenshteinPrefixScore(query: String, target: String): Int {
+        val sub = target.take((query.length + 1).coerceAtMost(target.length))
+        val m = query.length
+        val n = sub.length
+        val dp = Array(m + 1) { IntArray(n + 1) }
+        for (i in 0..m) dp[i][0] = i
+        for (j in 0..n) dp[0][j] = j
+        for (i in 1..m) {
+            for (j in 1..n) {
+                val cost = if (query[i - 1] == sub[j - 1]) 0 else 1
+                dp[i][j] = minOf(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
+            }
+        }
+        return dp[m][n]
+    }
+
+    /**
+     * Decodes a QWERTY swipe/glide letter sequence into top matching words.
+     */
+    fun decodeGlidePath(rawPath: String, typingMode: TypingMode): List<String> {
+        val cleaned = collapseConsecutiveChars(rawPath.lowercase().filter { it in 'a'..'z' })
+        if (cleaned.length < 2) return emptyList()
+
+        val first = cleaned.first()
+        val last = cleaned.last()
+
+        val scored = mutableListOf<Pair<String, Float>>()
+        for (word in suggestionVocab) {
+            if (word.length < 2) continue
+            val dStart = keyDist(first, word.first())
+            val dEnd = keyDist(last, word.last())
+            if (dStart > 1.35f || dEnd > 1.35f) continue
+
+            // Subsequence match allowing small neighbor-key drift
+            var pIdx = 0
+            var matched = 0
+            var totalPenalty = dStart + dEnd
+            for (wCh in word) {
+                var found = false
+                for (searchIdx in pIdx until cleaned.length) {
+                    val dist = keyDist(wCh, cleaned[searchIdx])
+                    if (dist <= 1.25f) {
+                        matched++
+                        totalPenalty += dist * 0.5f
+                        pIdx = searchIdx + 1
+                        found = true
+                        break
+                    }
+                }
+                if (!found) break
+            }
+            if (matched >= (word.length * 0.72f).toInt().coerceAtLeast(2) && matched >= word.length - 1) {
+                val lenDiffPenalty = kotlin.math.abs(word.length - cleaned.length) * 0.25f
+                val coverageBonus = matched.toFloat() / word.length.toFloat() * 3.0f
+                val score = coverageBonus - totalPenalty - lenDiffPenalty
+                scored.add(word to score)
+            }
+        }
+
+        val topWords = scored.sortedByDescending { it.second }.map { it.first }.distinct().take(3)
+        val fallback = if (topWords.isEmpty()) listOf(cleaned) else topWords
+
+        return when (typingMode) {
+            TypingMode.HINGLISH_TO_HINDI -> fallback.map { transliterateToHindi(it).primary }.distinct()
+            TypingMode.HINGLISH_TO_ENGLISH -> fallback
+            TypingMode.ENGLISH -> fallback
+        }
+    }
+
+    fun transliterateToHindi(rawWord: String, includeCompletions: Boolean = false): HindiCandidates {
         val trimmed = rawWord.trim()
         if (trimmed.isEmpty()) return HindiCandidates("", emptyList())
 
         val lower = trimmed.lowercase()
         val exact = hindiDict[lower]
+        val completions = if (includeCompletions && lower.length >= 2) {
+            suggestWordCompletions(lower, 2).map { comp ->
+                hindiDict[comp]?.firstOrNull() ?: transliteratePhoneticSmart(comp)
+            }
+        } else {
+            emptyList()
+        }
+
         if (!exact.isNullOrEmpty()) {
             val primary = exact.first()
             val list = buildList {
                 addAll(exact)
+                addAll(completions)
                 add(trimmed)
             }.distinct()
             return HindiCandidates(primary, list)
         }
 
-        val phonetic = transliteratePhonetic(lower)
-        val altPhonetic = if (lower.endsWith("a") && phonetic.endsWith("अ").not()) {
-            transliteratePhonetic(lower.dropLast(1))
-        } else null
+        val englishLoanReading = transliterateEnglishPhonetic(lower)
+        val hindiPhonetic = transliteratePhoneticSmart(lower)
 
         val candidates = buildList {
-            add(phonetic)
-            if (!altPhonetic.isNullOrEmpty() && altPhonetic != phonetic) add(altPhonetic)
+            if (englishLoanReading.isNotEmpty()) add(englishLoanReading)
+            if (hindiPhonetic.isNotEmpty() && hindiPhonetic != englishLoanReading) add(hindiPhonetic)
+            addAll(completions)
             add(trimmed)
         }.distinct()
 
-        return HindiCandidates(phonetic, candidates)
+        val primary = candidates.firstOrNull() ?: trimmed
+        return HindiCandidates(primary, candidates)
+    }
+
+    /**
+     * Suggests bar chips for all typing modes including prefix autocomplete.
+     */
+    fun suggestionsForTyping(
+        currentWordRaw: String,
+        clauseWords: List<String>,
+        typingMode: TypingMode,
+        autoSuggestionsEnabled: Boolean
+    ): List<String> {
+        val word = currentWordRaw.trim()
+        if (word.isEmpty()) return emptyList()
+
+        return when (typingMode) {
+            TypingMode.HINGLISH_TO_HINDI -> {
+                transliterateToHindi(word, includeCompletions = autoSuggestionsEnabled).alternatives.take(3)
+            }
+            TypingMode.HINGLISH_TO_ENGLISH -> {
+                val combined = (clauseWords + word).filter { it.isNotBlank() }.joinToString(" ")
+                val phraseRes = translateHinglishToEnglish(combined).suggestions
+                val prefixSugg = if (autoSuggestionsEnabled && word.length >= 2) suggestWordCompletions(word, 1) else emptyList()
+                (phraseRes + prefixSugg).distinct().take(3)
+            }
+            TypingMode.ENGLISH -> {
+                if (!autoSuggestionsEnabled || word.length < 2) emptyList()
+                else {
+                    val comps = suggestWordCompletions(word, 2)
+                    (comps + word).distinct().take(3)
+                }
+            }
+        }
     }
 
     fun translateHinglishToEnglish(rawClause: String): EnglishResult {
@@ -565,12 +1005,10 @@ object HinglishTranslator {
 
         val lower = cleaned.lowercase()
 
-        // 1. Direct full-phrase hit
         phraseToEnglish[lower]?.let { exact ->
             return EnglishResult(exact, listOf(exact, cleaned))
         }
 
-        // 2. Replace embedded known multi-word phrases inside longer sentences
         var working = lower
         val sortedKeys = phraseToEnglish.keys.sortedByDescending { it.length }
         for (k in sortedKeys) {
@@ -582,7 +1020,6 @@ object HinglishTranslator {
             }
         }
 
-        // 3. Word-level smart conversion for remaining Hinglish tokens
         val tokens = working.split(" ").filter { it.isNotBlank() }
         val translatedWords = mutableListOf<String>()
         var i = 0
@@ -590,7 +1027,6 @@ object HinglishTranslator {
             val w = tokens[i]
             val next = tokens.getOrNull(i + 1)
 
-            // Handle common 2-word Hinglish verb/aspect patterns cleanly
             when {
                 w == "kar" && (next == "raha" || next == "rahe" || next == "rahi") -> {
                     val aux = tokens.getOrNull(i + 2)
@@ -628,12 +1064,10 @@ object HinglishTranslator {
                 }
             }
 
-            // Preserve already-English phrase replacements or map via word dictionary
             val mapped = wordToEnglish[w]
             if (mapped != null) {
                 translatedWords.add(mapped)
             } else {
-                // Keep untouched if already English (or capitalized by phrase replace)
                 translatedWords.add(w)
             }
             i += 1
@@ -660,8 +1094,54 @@ object HinglishTranslator {
         return EnglishResult(joined.ifEmpty { cleaned }, suggestions)
     }
 
-    // Algorithmic phonetic Roman -> Devanagari transliterator for any unseen Hinglish word
-    private fun transliteratePhonetic(input: String): String {
+    /**
+     * Handles English loanwords written in Roman (e.g. cat -> कैट, dog -> डॉग, box -> बॉक्स, bag -> बैग).
+     */
+    private fun transliterateEnglishPhonetic(word: String): String {
+        if (word.length < 2) return transliteratePhoneticSmart(word)
+
+        // Common English CVC / short vowel detection
+        val cvcA = Regex("^([bcdfghjklmnpqrstvwxyz]{1,2})a([bcdfghjklmnpqrstvwxyz]{1,2})$")
+        val cvcO = Regex("^([bcdfghjklmnpqrstvwxyz]{1,2})o([bcdfghjklmnpqrstvwxyz]{1,2})$")
+
+        val engConsonantMap = mapOf(
+            "ch" to "च", "sh" to "श", "th" to "थ", "ph" to "फ़", "qu" to "क्व",
+            "bl" to "ब्ल", "br" to "ब्र", "cl" to "क्ल", "cr" to "क्र", "dr" to "ड्र",
+            "fl" to "फ्ल", "fr" to "फ्र", "gl" to "ग्ल", "gr" to "ग्र", "pl" to "प्ल",
+            "pr" to "प्र", "sl" to "स्ल", "sm" to "स्म", "sn" to "स्न", "sp" to "स्प",
+            "st" to "स्ट", "sw" to "स्व", "tr" to "ट्र",
+            "b" to "ब", "c" to "क", "d" to "ड", "f" to "फ़", "g" to "ग",
+            "h" to "ह", "j" to "ज", "k" to "क", "l" to "ल", "m" to "म",
+            "n" to "न", "p" to "प", "q" to "क", "r" to "र", "s" to "स",
+            "t" to "ट", "v" to "व", "w" to "व", "x" to "क्स", "y" to "य", "z" to "ज़"
+        )
+
+        cvcA.matchEntire(word)?.let { m ->
+            val c1 = engConsonantMap[m.groupValues[1]]
+            val c2 = engConsonantMap[m.groupValues[2]]
+            if (c1 != null && c2 != null) {
+                return "${c1}ै${c2}"
+            }
+        }
+        cvcO.matchEntire(word)?.let { m ->
+            val c1 = engConsonantMap[m.groupValues[1]]
+            val c2 = engConsonantMap[m.groupValues[2]]
+            if (c1 != null && c2 != null) {
+                return "${c1}ॉ${c2}"
+            }
+        }
+
+        // General phonetic pass with English suffix/cluster awareness (-tion, -ing)
+        val preProcessed = word
+            .replace("tion", "shan")
+            .replace("sion", "shan")
+            .replace("ight", "ait")
+            .replace("oo", "uu")
+            .replace("ee", "ii")
+        return transliteratePhoneticSmart(preProcessed, preferRetroflexTD = false)
+    }
+
+    private fun transliteratePhoneticSmart(input: String, preferRetroflexTD: Boolean = false): String {
         if (input.isEmpty()) return ""
         val sb = StringBuilder()
         var i = 0
@@ -677,11 +1157,13 @@ object HinglishTranslator {
             "ii" to "ी", "oo" to "ू", "uu" to "ू", "ri" to "ृ",
             "a" to "", "e" to "े", "i" to "ि", "o" to "ो", "u" to "ु"
         )
+        val tGlyph = if (preferRetroflexTD) "ट" else "त"
+        val dGlyph = if (preferRetroflexTD) "ड" else "द"
         val consonants = listOf(
             "chh" to "छ", "ksh" to "क्ष", "gya" to "ज्ञ", "sh" to "श", "kh" to "ख",
             "gh" to "घ", "ch" to "च", "jh" to "झ", "th" to "थ", "dh" to "ध",
             "ph" to "फ", "bh" to "भ", "tr" to "त्र", "ng" to "ंग",
-            "k" to "क", "g" to "ग", "j" to "ज", "t" to "त", "d" to "द",
+            "k" to "क", "g" to "ग", "j" to "ज", "t" to tGlyph, "d" to dGlyph,
             "n" to "न", "p" to "प", "f" to "फ़", "b" to "ब", "m" to "म",
             "y" to "य", "r" to "र", "l" to "ल", "v" to "व", "w" to "व",
             "s" to "स", "h" to "ह", "z" to "ज़", "q" to "क", "x" to "क्स", "c" to "क"
@@ -690,7 +1172,6 @@ object HinglishTranslator {
         while (i < input.length) {
             val rest = input.substring(i)
 
-            // Handle nasalization 'n' / 'm' followed directly by another consonant
             if ((rest.startsWith("n") || rest.startsWith("m")) && prevWasConsonant.not() && rest.length >= 2) {
                 val nextChar = rest[1]
                 if (nextChar in "kgcjtdpbshfvz") {
@@ -704,7 +1185,6 @@ object HinglishTranslator {
             if (prevWasConsonant) {
                 val matchedMatra = matras.firstOrNull { rest.startsWith(it.first) }
                 if (matchedMatra != null) {
-                    // Explicit final 'a' when word ends in single vowel 'a' at end -> ā/nothing depending on common Hinglish
                     if (matchedMatra.first == "a" && i == input.length - 1 && input.length >= 3) {
                         sb.append("ा")
                     } else {
@@ -735,7 +1215,6 @@ object HinglishTranslator {
                 continue
             }
 
-            // Digits or punctuation fallback
             sb.append(input[i])
             i += 1
             prevWasConsonant = false

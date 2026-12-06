@@ -148,6 +148,8 @@ object KeyboardPrefs {
     const val KEY_AUTO_CONVERT = "auto_convert_on_space"
     const val KEY_POPUP_ENABLED = "key_popup_enabled"
     const val KEY_VOICE_LANG = "voice_lang"
+    const val KEY_GLIDE_TYPING = "glide_typing_enabled"
+    const val KEY_AUTO_SUGGESTIONS = "auto_suggestions_enabled"
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -197,5 +199,19 @@ object KeyboardPrefs {
 
     fun setVoiceLanguage(context: Context, lang: String) {
         prefs(context).edit().putString(KEY_VOICE_LANG, lang).apply()
+    }
+
+    fun isGlideTypingEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_GLIDE_TYPING, true)
+
+    fun setGlideTypingEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_GLIDE_TYPING, enabled).apply()
+    }
+
+    fun isAutoSuggestionsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUTO_SUGGESTIONS, true)
+
+    fun setAutoSuggestionsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_SUGGESTIONS, enabled).apply()
     }
 }

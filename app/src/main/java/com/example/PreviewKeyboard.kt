@@ -28,8 +28,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -67,6 +71,11 @@ private data class ActiveRgbWave(
     val accentColor: Color
 )
 
+private data class GlideTrailSample(
+    val point: Offset,
+    val timeNanos: Long
+)
+
 @Composable
 fun InteractiveRgbKeyboardPreview(
     typingMode: TypingMode,
@@ -75,8 +84,14 @@ fun InteractiveRgbKeyboardPreview(
     onSelectTheme: (Int) -> Unit,
     currentFontStyle: FontStyle,
     onSelectFontStyle: (FontStyle) -> Unit,
+    glideTypingEnabled: Boolean,
+    onToggleGlideTyping: (Boolean) -> Unit,
+    autoSuggestionsEnabled: Boolean,
+    onToggleAutoSuggestions: (Boolean) -> Unit,
     autoConvertOnSpace: Boolean,
     onToggleAutoConvert: (Boolean) -> Unit,
+    keyPopupEnabled: Boolean,
+    onToggleKeyPopup: (Boolean) -> Unit,
     voiceLanguage: String,
     onToggleVoiceLanguage: () -> Unit,
     isListeningVoice: Boolean,
@@ -85,6 +100,7 @@ fun InteractiveRgbKeyboardPreview(
     suggestions: List<String>,
     onPickSuggestion: (String) -> Unit,
     onCharPressed: (String, Boolean) -> Unit,
+    onGlideWordCommitted: (List<String>) -> Unit,
     onSpacePressed: () -> Unit,
     onPunctuationPressed: (String) -> Unit,
     onBackspace: () -> Unit,
@@ -101,8 +117,13 @@ fun InteractiveRgbKeyboardPreview(
     var isSymbolsMode by remember { mutableStateOf(false) }
 
     val keyRects = remember { mutableStateMapOf<String, Rect>() }
+    val letterRects = remember { mutableStateMapOf<String, Pair<String, Rect>>() }
     var keyboardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val waves = remember { mutableStateListOf<ActiveRgbWave>() }
+    val glideTrail = remember { mutableStateListOf<GlideTrailSample>() }
+    var glideAccent by remember { mutableStateOf(activeTheme.accentColor) }
+    var isGlideDragging by remember { mutableStateOf(false) }
+
     var frameTimeNanos by remember { mutableStateOf(0L) }
     var nextWaveId by remember { mutableStateOf(0L) }
     var tapColorCounter by remember { mutableStateOf(0) }
@@ -114,13 +135,16 @@ fun InteractiveRgbKeyboardPreview(
     var copyLabel by remember { mutableStateOf("✂ Copy") }
     val clipHistory = remember { mutableStateListOf<String>() }
 
-    val waveDurationNanos = 1_550_000_000L
-    val ambientCycleNanos = 7_000_000_000L
-    val bandWidthPx = with(density) { 235.dp.toPx() }
+    // Slower wave speed & thinner borders per user request
+    val waveDurationNanos = 2_600_000_000L
+    val ambientCycleNanos = 11_500_000_000L
+    val trailLifetimeNanos = 520_000_000L
+    val bandWidthPx = with(density) { 220.dp.toPx() }
     val cornerRadiusPx = with(density) { 8.dp.toPx() }
-    val borderStrokePx = with(density) { 1.55.dp.toPx() }
-    val ambientBorderStrokePx = with(density) { 1.0.dp.toPx() }
-    val glowStrokePx = with(density) { 2.8.dp.toPx() }
+    val borderStrokePx = with(density) { 0.90.dp.toPx() }
+    val ambientBorderStrokePx = with(density) { 0.65.dp.toPx() }
+    val glowStrokePx = with(density) { 1.65.dp.toPx() }
+    val swipeSlopPx = with(density) { 22.dp.toPx() }
 
     fun syncClipboardHistory() {
         try {
@@ -137,9 +161,7 @@ fun InteractiveRgbKeyboardPreview(
         }
     }
 
-    LaunchedEffect(Unit) {
-        syncClipboardHistory()
-    }
+    LaunchedEffect(Unit) { syncClipboardHistory() }
 
     LaunchedEffect(copyLabel) {
         if (copyLabel != "✂ Copy") {
@@ -154,6 +176,9 @@ fun InteractiveRgbKeyboardPreview(
                 frameTimeNanos = now
                 if (waves.isNotEmpty()) {
                     waves.removeAll { now - it.startTimeNanos >= waveDurationNanos }
+                }
+                if (glideTrail.isNotEmpty()) {
+                    glideTrail.removeAll { now - it.timeNanos >= trailLifetimeNanos }
                 }
             }
         }
@@ -178,6 +203,13 @@ fun InteractiveRgbKeyboardPreview(
         }
     }
 
+    fun findLetterAt(pos: Offset): Pair<String, Rect>? {
+        for ((_, pair) in letterRects) {
+            if (pair.second.contains(pos)) return pair
+        }
+        return null
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -199,13 +231,12 @@ fun InteractiveRgbKeyboardPreview(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // ⊞ Grid Menu Button
                     Box(
                         modifier = Modifier
                             .size(38.dp, 34.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color(0xFF161820))
-                            .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                            .border(0.75.dp, Color(0xFF262834), RoundedCornerShape(8.dp))
                             .clickable {
                                 triggerCenterWave()
                                 panelMode = PreviewPanelMode.DASHBOARD
@@ -216,7 +247,6 @@ fun InteractiveRgbKeyboardPreview(
                         Text(text = "⊞", fontSize = 19.sp, color = Color(0xFFE6E8F0))
                     }
 
-                    // Center: Voice Status / Suggestions / Idle Quick Pills
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -270,14 +300,13 @@ fun InteractiveRgbKeyboardPreview(
                                 }
                             }
                         } else {
-                            // Idle Quick Actions
                             Box(
                                 modifier = Modifier
                                     .weight(1.3f)
                                     .height(30.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color(0xFF161820))
-                                    .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                    .border(0.75.dp, Color(0xFF262834), RoundedCornerShape(8.dp))
                                     .clickable {
                                         triggerCenterWave()
                                         val all = TypingMode.entries
@@ -305,7 +334,7 @@ fun InteractiveRgbKeyboardPreview(
                                     .size(34.dp, 30.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color(0xFF161820))
-                                    .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                    .border(0.75.dp, Color(0xFF262834), RoundedCornerShape(8.dp))
                                     .clickable {
                                         syncClipboardHistory()
                                         panelMode = PreviewPanelMode.CLIPBOARD
@@ -320,7 +349,7 @@ fun InteractiveRgbKeyboardPreview(
                                     .height(30.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color(0xFF161820))
-                                    .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                    .border(0.75.dp, Color(0xFF262834), RoundedCornerShape(8.dp))
                                     .clickable {
                                         if (currentText.isNotEmpty()) {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -340,14 +369,13 @@ fun InteractiveRgbKeyboardPreview(
                         }
                     }
 
-                    // Right: 🎤 Mic Button
                     Box(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(if (isListeningVoice) Color(0xFFFF1744) else Color(0xFF222530))
                             .border(
-                                1.2.dp,
+                                1.dp,
                                 if (isListeningVoice) Color(0xFFFF5252) else Color(0xFF35394A),
                                 CircleShape
                             )
@@ -408,7 +436,6 @@ fun InteractiveRgbKeyboardPreview(
                     }
                 }
             } else {
-                // Dashboard Top Icon Strip (Screenshot 2: ← | 😀 | 📋 | 𝐀 | A⇄अ | ⚙ | 🎤)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -416,15 +443,10 @@ fun InteractiveRgbKeyboardPreview(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DashboardNavIcon("←", false, activeTheme.accentColor) {
-                        panelMode = PreviewPanelMode.KEYBOARD
-                    }
-                    DashboardNavIcon("😀", panelMode == PreviewPanelMode.EMOJI, activeTheme.accentColor) {
-                        panelMode = PreviewPanelMode.EMOJI
-                    }
+                    DashboardNavIcon("←", false, activeTheme.accentColor) { panelMode = PreviewPanelMode.KEYBOARD }
+                    DashboardNavIcon("😀", panelMode == PreviewPanelMode.EMOJI, activeTheme.accentColor) { panelMode = PreviewPanelMode.EMOJI }
                     DashboardNavIcon("📋", panelMode == PreviewPanelMode.CLIPBOARD, activeTheme.accentColor) {
-                        syncClipboardHistory()
-                        panelMode = PreviewPanelMode.CLIPBOARD
+                        syncClipboardHistory(); panelMode = PreviewPanelMode.CLIPBOARD
                     }
                     DashboardNavIcon("𝐀", panelMode == PreviewPanelMode.FONTS, activeTheme.accentColor, isSerif = true) {
                         panelMode = PreviewPanelMode.FONTS
@@ -451,7 +473,6 @@ fun InteractiveRgbKeyboardPreview(
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Quick Tool Strip
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -463,10 +484,9 @@ fun InteractiveRgbKeyboardPreview(
                             QuickDashTool("😀", "Emoji") { panelMode = PreviewPanelMode.EMOJI }
                             QuickDashTool("📋", "Clipboard") { syncClipboardHistory(); panelMode = PreviewPanelMode.CLIPBOARD }
                             QuickDashTool("1234", "Num Pad") { panelMode = PreviewPanelMode.NUMPAD }
-                            QuickDashTool("🎨", "Themes") { panelMode = PreviewPanelMode.SETTINGS }
+                            QuickDashTool("⚙", "Settings") { panelMode = PreviewPanelMode.SETTINGS }
                         }
 
-                        // 2x2 Mode Cards (Screenshot 2)
                         Row(
                             modifier = Modifier
                                 .weight(1f)
@@ -475,8 +495,8 @@ fun InteractiveRgbKeyboardPreview(
                         ) {
                             DashboardModeCard(
                                 title = "abc → हिंदी",
-                                line1 = "q w e r t y",
-                                line2 = "a s d → हिंदी",
+                                line1 = "dog → डॉग",
+                                line2 = "cat → कैट",
                                 selected = typingMode == TypingMode.HINGLISH_TO_HINDI,
                                 accentColor = activeTheme.accentColor,
                                 modifier = Modifier.weight(1f)
@@ -506,7 +526,7 @@ fun InteractiveRgbKeyboardPreview(
                             DashboardModeCard(
                                 title = "English",
                                 line1 = "q w e r t y",
-                                line2 = "a s d f g h",
+                                line2 = "Glide & Suggest",
                                 selected = typingMode == TypingMode.ENGLISH,
                                 accentColor = activeTheme.accentColor,
                                 modifier = Modifier.weight(1f)
@@ -537,7 +557,7 @@ fun InteractiveRgbKeyboardPreview(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "𝐀 Tap a Stylish Font (for English Fonts mode)",
+                            text = "𝐀 Select Stylish Font",
                             fontSize = 11.5.sp,
                             color = activeTheme.accentColor,
                             modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -558,7 +578,7 @@ fun InteractiveRgbKeyboardPreview(
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (selected) Color(0xFF1D2430) else Color(0xFF181A22))
                                             .border(
-                                                if (selected) 1.5.dp else 1.dp,
+                                                if (selected) 1.2.dp else 0.7.dp,
                                                 if (selected) activeTheme.accentColor else Color(0xFF2B2E3D),
                                                 RoundedCornerShape(8.dp)
                                             )
@@ -587,55 +607,46 @@ fun InteractiveRgbKeyboardPreview(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF181A22))
-                                .border(1.dp, Color(0xFF282B3A), RoundedCornerShape(8.dp))
-                                .clickable { onToggleAutoConvert(!autoConvertOnSpace) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Auto-Convert Hinglish on Space", fontSize = 12.5.sp, color = Color.White)
-                                Text("Turns Hinglish into Hindi/English automatically", fontSize = 10.sp, color = Color(0xFF8D92A4))
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (autoConvertOnSpace) activeTheme.accentColor else Color(0xFF252836))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    if (autoConvertOnSpace) "ON" else "OFF",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (autoConvertOnSpace) Color.Black else Color.White
-                                )
-                            }
-                        }
+                        PreviewSettingRow(
+                            title = "Glide Typing (Swipe)",
+                            subtitle = "Slide finger across keys to type words",
+                            checked = glideTypingEnabled,
+                            accentColor = activeTheme.accentColor
+                        ) { onToggleGlideTyping(!glideTypingEnabled) }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF181A22))
-                                .border(1.dp, Color(0xFF282B3A), RoundedCornerShape(8.dp))
-                                .clickable { onToggleVoiceLanguage() }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Voice Language: ${if (voiceLanguage == "hi-IN") "Hindi (hi-IN)" else "English / Hinglish (en-IN)"}", fontSize = 12.5.sp, color = Color.White)
-                                Text("Tap to switch 🎤 voice typing language", fontSize = 10.sp, color = Color(0xFF8D92A4))
-                            }
-                        }
+                        PreviewSettingRow(
+                            title = "Auto-Suggestions Bar",
+                            subtitle = "Smart completions above keys (proff → professional)",
+                            checked = autoSuggestionsEnabled,
+                            accentColor = activeTheme.accentColor
+                        ) { onToggleAutoSuggestions(!autoSuggestionsEnabled) }
 
-                        Text("RGB Wave Border Theme", fontSize = 11.5.sp, color = Color(0xFFB8BCC8))
+                        PreviewSettingRow(
+                            title = "Auto-Convert Hinglish on Space",
+                            subtitle = "Convert word/clause automatically on Space",
+                            checked = autoConvertOnSpace,
+                            accentColor = activeTheme.accentColor
+                        ) { onToggleAutoConvert(!autoConvertOnSpace) }
+
+                        PreviewSettingRow(
+                            title = "Key Press Popup Preview",
+                            subtitle = "Show floating letter bubble when tapping",
+                            checked = keyPopupEnabled,
+                            accentColor = activeTheme.accentColor
+                        ) { onToggleKeyPopup(!keyPopupEnabled) }
+
+                        PreviewSettingRow(
+                            title = "Voice Mic Language",
+                            subtitle = if (voiceLanguage == "hi-IN") "Hindi (hi-IN)" else "English / Hinglish (en-IN)",
+                            checked = voiceLanguage == "hi-IN",
+                            accentColor = activeTheme.accentColor
+                        ) { onToggleVoiceLanguage() }
+
+                        Text("RGB Wave Border Theme", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8BCC8))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -650,12 +661,12 @@ fun InteractiveRgbKeyboardPreview(
                                         .height(34.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (selected) th.accentColor else Color(0xFF181A22))
-                                        .border(1.dp, if (selected) th.accentColor else Color(0xFF2B2D3A), RoundedCornerShape(8.dp))
+                                        .border(0.8.dp, if (selected) th.accentColor else Color(0xFF2B2D3A), RoundedCornerShape(8.dp))
                                         .clickable {
                                             onSelectTheme(i)
                                             triggerCenterWave()
                                         }
-                                        .padding(horizontal = 10.dp),
+                                        .padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
@@ -687,7 +698,7 @@ fun InteractiveRgbKeyboardPreview(
                                     .height(36.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color(0xFF14151B))
-                                    .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                    .border(0.8.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
                                     .clickable {
                                         syncClipboardHistory()
                                         clipHistory.firstOrNull()?.let { onDirectTextInsert(it) }
@@ -702,7 +713,7 @@ fun InteractiveRgbKeyboardPreview(
                                     .height(36.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color(0xFF14151B))
-                                    .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                    .border(0.8.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
                                     .clickable { clipHistory.clear() },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -730,7 +741,7 @@ fun InteractiveRgbKeyboardPreview(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(Color(0xFF1A1B22))
-                                            .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                            .border(0.7.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
                                             .clickable { onDirectTextInsert(item) }
                                             .padding(horizontal = 12.dp, vertical = 10.dp)
                                     ) {
@@ -767,7 +778,7 @@ fun InteractiveRgbKeyboardPreview(
                                             .height(42.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(Color(0xFF1A1B22))
-                                            .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                            .border(0.7.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
                                             .clickable {
                                                 onDirectTextInsert(em)
                                                 triggerCenterWave()
@@ -832,139 +843,218 @@ fun InteractiveRgbKeyboardPreview(
                 }
 
                 PreviewPanelMode.KEYBOARD -> {
-                    val row1 = if (isSymbolsMode) listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-                    else if (isUppercase) listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P")
-                    else listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
-                    val hints = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+                    // Letter Rows wrapped with Glide Swipe detection
+                    var rowsCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-                    ) {
-                        for (i in row1.indices) {
-                            val k = row1[i]
-                            KeyboardKeyCap(
-                                keyId = "r1_$i",
-                                label = k,
-                                hint = if (!isSymbolsMode) hints[i] else null,
-                                modifier = Modifier.weight(1f),
-                                keyboardCoordsProvider = { keyboardCoords },
-                                onBoundsChanged = { id, rect -> keyRects[id] = rect },
-                                onPressDown = { rect ->
-                                    pressedKeyLabel = k
-                                    pressedKeyRect = rect
-                                    pressedAccentColor = spawnSequentialWave(rect.center)
-                                },
-                                onPressRelease = { committed ->
-                                    pressedKeyLabel = null
-                                    pressedKeyRect = null
-                                    if (committed) onCharPressed(k, !isSymbolsMode)
+                            .onGloballyPositioned { rowsCoords = it }
+                            .pointerInput(glideTypingEnabled, isSymbolsMode, typingMode) {
+                                if (!glideTypingEnabled || isSymbolsMode) return@pointerInput
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    val kCoords = keyboardCoords
+                                    val rCoords = rowsCoords
+                                    if (kCoords == null || rCoords == null || !kCoords.isAttached || !rCoords.isAttached) {
+                                        return@awaitEachGesture
+                                    }
+                                    val startInRoot = kCoords.localPositionOf(rCoords, down.position)
+                                    val startHit = findLetterAt(startInRoot) ?: return@awaitEachGesture
+
+                                    var dragging = false
+                                    val pathLetters = StringBuilder(startHit.first.lowercase())
+                                    glideAccent = Color(KeyboardThemes.nextTapAccentInt(currentThemeIndex, tapColorCounter))
+
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            if (dragging) {
+                                                isGlideDragging = false
+                                                pressedKeyLabel = null
+                                                pressedKeyRect = null
+                                                val candidates = HinglishTranslator.decodeGlidePath(pathLetters.toString(), typingMode)
+                                                if (candidates.isNotEmpty()) {
+                                                    onGlideWordCommitted(candidates)
+                                                }
+                                            }
+                                            break
+                                        }
+                                        val posInRoot = kCoords.localPositionOf(rCoords, change.position)
+                                        if (!dragging && hypot(posInRoot.x - startInRoot.x, posInRoot.y - startInRoot.y) > swipeSlopPx) {
+                                            dragging = true
+                                            isGlideDragging = true
+                                            pressedKeyLabel = null
+                                            pressedKeyRect = null
+                                            glideTrail.add(GlideTrailSample(startInRoot, System.nanoTime()))
+                                        }
+                                        if (dragging) {
+                                            change.consume()
+                                            glideTrail.add(GlideTrailSample(posInRoot, System.nanoTime()))
+                                            val hit = findLetterAt(posInRoot)
+                                            if (hit != null) {
+                                                val ch = hit.first.lowercase()
+                                                if (pathLetters.isEmpty() || pathLetters.last().toString() != ch) {
+                                                    pathLetters.append(ch)
+                                                    glideAccent = spawnSequentialWave(hit.second.center)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                            )
-                        }
-                    }
-
-                    val row2 = if (isSymbolsMode) listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")
-                    else if (isUppercase) listOf("A", "S", "D", "F", "G", "H", "J", "K", "L")
-                    else listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .padding(horizontal = if (isSymbolsMode) 0.dp else 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-                    ) {
-                        for (i in row2.indices) {
-                            val k = row2[i]
-                            KeyboardKeyCap(
-                                keyId = "r2_$i",
-                                label = k,
-                                hint = null,
-                                modifier = Modifier.weight(1f),
-                                keyboardCoordsProvider = { keyboardCoords },
-                                onBoundsChanged = { id, rect -> keyRects[id] = rect },
-                                onPressDown = { rect ->
-                                    pressedKeyLabel = k
-                                    pressedKeyRect = rect
-                                    pressedAccentColor = spawnSequentialWave(rect.center)
-                                },
-                                onPressRelease = { committed ->
-                                    pressedKeyLabel = null
-                                    pressedKeyRect = null
-                                    if (committed) onCharPressed(k, !isSymbolsMode)
-                                }
-                            )
-                        }
-                    }
-
-                    val row3Letters = if (isSymbolsMode) listOf("*", "\"", "'", ":", ";", "!", "?", ",")
-                    else if (isUppercase) listOf("Z", "X", "C", "V", "B", "N", "M")
-                    else listOf("z", "x", "c", "v", "b", "n", "m")
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-                    ) {
-                        KeyboardKeyCap(
-                            keyId = "r3_shift",
-                            label = if (isUppercase) "⇧" else "⬆",
-                            hint = null,
-                            bgColor = Color(0xFF14151B),
-                            modifier = Modifier.weight(1.35f),
-                            keyboardCoordsProvider = { keyboardCoords },
-                            onBoundsChanged = { id, rect -> keyRects[id] = rect },
-                            onPressDown = { rect ->
-                                pressedKeyRect = rect
-                                pressedAccentColor = spawnSequentialWave(rect.center)
                             },
-                            onPressRelease = { committed ->
-                                pressedKeyRect = null
-                                if (committed) isUppercase = !isUppercase
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val row1 = if (isSymbolsMode) listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+                        else if (isUppercase) listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P")
+                        else listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
+                        val hints = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                        ) {
+                            for (i in row1.indices) {
+                                val k = row1[i]
+                                KeyboardKeyCap(
+                                    keyId = "r1_$i",
+                                    label = k,
+                                    hint = if (!isSymbolsMode) hints[i] else null,
+                                    modifier = Modifier.weight(1f),
+                                    keyboardCoordsProvider = { keyboardCoords },
+                                    onBoundsChanged = { id, rect ->
+                                        keyRects[id] = rect
+                                        if (!isSymbolsMode) letterRects[id] = k to rect else letterRects.remove(id)
+                                    },
+                                    onPressDown = { rect ->
+                                        if (!isGlideDragging) {
+                                            pressedKeyLabel = k
+                                            pressedKeyRect = rect
+                                            pressedAccentColor = spawnSequentialWave(rect.center)
+                                        }
+                                    },
+                                    onPressRelease = { committed ->
+                                        pressedKeyLabel = null
+                                        pressedKeyRect = null
+                                        if (committed && !isGlideDragging) onCharPressed(k, !isSymbolsMode)
+                                    }
+                                )
                             }
-                        )
-                        for (i in row3Letters.indices) {
-                            val k = row3Letters[i]
+                        }
+
+                        val row2 = if (isSymbolsMode) listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")
+                        else if (isUppercase) listOf("A", "S", "D", "F", "G", "H", "J", "K", "L")
+                        else listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .padding(horizontal = if (isSymbolsMode) 0.dp else 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                        ) {
+                            for (i in row2.indices) {
+                                val k = row2[i]
+                                KeyboardKeyCap(
+                                    keyId = "r2_$i",
+                                    label = k,
+                                    hint = null,
+                                    modifier = Modifier.weight(1f),
+                                    keyboardCoordsProvider = { keyboardCoords },
+                                    onBoundsChanged = { id, rect ->
+                                        keyRects[id] = rect
+                                        if (!isSymbolsMode) letterRects[id] = k to rect else letterRects.remove(id)
+                                    },
+                                    onPressDown = { rect ->
+                                        if (!isGlideDragging) {
+                                            pressedKeyLabel = k
+                                            pressedKeyRect = rect
+                                            pressedAccentColor = spawnSequentialWave(rect.center)
+                                        }
+                                    },
+                                    onPressRelease = { committed ->
+                                        pressedKeyLabel = null
+                                        pressedKeyRect = null
+                                        if (committed && !isGlideDragging) onCharPressed(k, !isSymbolsMode)
+                                    }
+                                )
+                            }
+                        }
+
+                        val row3Letters = if (isSymbolsMode) listOf("*", "\"", "'", ":", ";", "!", "?", ",")
+                        else if (isUppercase) listOf("Z", "X", "C", "V", "B", "N", "M")
+                        else listOf("z", "x", "c", "v", "b", "n", "m")
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                        ) {
                             KeyboardKeyCap(
-                                keyId = "r3_$i",
-                                label = k,
+                                keyId = "r3_shift",
+                                label = if (isUppercase) "⇧" else "⬆",
                                 hint = null,
-                                modifier = Modifier.weight(1f),
+                                bgColor = Color(0xFF14151B),
+                                modifier = Modifier.weight(1.35f),
                                 keyboardCoordsProvider = { keyboardCoords },
                                 onBoundsChanged = { id, rect -> keyRects[id] = rect },
                                 onPressDown = { rect ->
-                                    pressedKeyLabel = k
                                     pressedKeyRect = rect
                                     pressedAccentColor = spawnSequentialWave(rect.center)
                                 },
                                 onPressRelease = { committed ->
-                                    pressedKeyLabel = null
                                     pressedKeyRect = null
-                                    if (committed) onCharPressed(k, !isSymbolsMode)
+                                    if (committed && !isGlideDragging) isUppercase = !isUppercase
+                                }
+                            )
+                            for (i in row3Letters.indices) {
+                                val k = row3Letters[i]
+                                KeyboardKeyCap(
+                                    keyId = "r3_$i",
+                                    label = k,
+                                    hint = null,
+                                    modifier = Modifier.weight(1f),
+                                    keyboardCoordsProvider = { keyboardCoords },
+                                    onBoundsChanged = { id, rect ->
+                                        keyRects[id] = rect
+                                        if (!isSymbolsMode) letterRects[id] = k to rect else letterRects.remove(id)
+                                    },
+                                    onPressDown = { rect ->
+                                        if (!isGlideDragging) {
+                                            pressedKeyLabel = k
+                                            pressedKeyRect = rect
+                                            pressedAccentColor = spawnSequentialWave(rect.center)
+                                        }
+                                    },
+                                    onPressRelease = { committed ->
+                                        pressedKeyLabel = null
+                                        pressedKeyRect = null
+                                        if (committed && !isGlideDragging) onCharPressed(k, !isSymbolsMode)
+                                    }
+                                )
+                            }
+                            KeyboardKeyCap(
+                                keyId = "r3_del",
+                                label = "⌫",
+                                hint = null,
+                                bgColor = Color(0xFF14151B),
+                                modifier = Modifier.weight(1.35f),
+                                keyboardCoordsProvider = { keyboardCoords },
+                                onBoundsChanged = { id, rect -> keyRects[id] = rect },
+                                onPressDown = { rect ->
+                                    pressedKeyRect = rect
+                                    pressedAccentColor = spawnSequentialWave(rect.center)
+                                },
+                                onPressRelease = { committed ->
+                                    pressedKeyRect = null
+                                    if (committed && !isGlideDragging) onBackspace()
                                 }
                             )
                         }
-                        KeyboardKeyCap(
-                            keyId = "r3_del",
-                            label = "⌫",
-                            hint = null,
-                            bgColor = Color(0xFF14151B),
-                            modifier = Modifier.weight(1.35f),
-                            keyboardCoordsProvider = { keyboardCoords },
-                            onBoundsChanged = { id, rect -> keyRects[id] = rect },
-                            onPressDown = { rect ->
-                                pressedKeyRect = rect
-                                pressedAccentColor = spawnSequentialWave(rect.center)
-                            },
-                            onPressRelease = { committed ->
-                                pressedKeyRect = null
-                                if (committed) onBackspace()
-                            }
-                        )
                     }
 
                     // Row 4: ?123 | 😀 | Mode Key | Space | . | ⏎
@@ -1097,7 +1187,7 @@ fun InteractiveRgbKeyboardPreview(
             }
         }
 
-        // Overlapping Additive RGB Border Shockwaves (Blue -> Red -> Green)
+        // Slow, Thin, Additive RGB Border Waves + Glide Swipe Trail Overlay
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -1124,7 +1214,7 @@ fun InteractiveRgbKeyboardPreview(
                         topLeft = r.topLeft,
                         size = Size(r.width, r.height),
                         cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                        alpha = 0.22f,
+                        alpha = 0.18f,
                         style = Stroke(width = ambientBorderStrokePx)
                     )
                 }
@@ -1133,7 +1223,7 @@ fun InteractiveRgbKeyboardPreview(
                     val elapsed = (now - wave.startTimeNanos).coerceAtLeast(0L).toFloat()
                     if (elapsed >= waveDurationNanos) continue
                     val progress = (elapsed / waveDurationNanos.toFloat()).coerceIn(0f, 1f)
-                    val eased = 1f - (1f - progress).pow(1.45f)
+                    val eased = 1f - (1f - progress).pow(1.35f)
                     val frontRadius = eased * maxDist
                     val outerRadius = (frontRadius + bandWidthPx * 0.5f).coerceAtLeast(2f)
                     val innerRadius = (frontRadius - bandWidthPx * 0.65f).coerceAtLeast(0f)
@@ -1164,7 +1254,7 @@ fun InteractiveRgbKeyboardPreview(
                             topLeft = r.topLeft,
                             size = Size(r.width, r.height),
                             cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                            alpha = alphaFactor * 0.22f,
+                            alpha = alphaFactor * 0.18f,
                             style = Stroke(width = glowStrokePx),
                             blendMode = BlendMode.Plus
                         )
@@ -1173,7 +1263,7 @@ fun InteractiveRgbKeyboardPreview(
                             topLeft = r.topLeft,
                             size = Size(r.width, r.height),
                             cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                            alpha = alphaFactor * 0.85f,
+                            alpha = alphaFactor * 0.80f,
                             style = Stroke(width = borderStrokePx),
                             blendMode = BlendMode.Plus
                         )
@@ -1186,8 +1276,38 @@ fun InteractiveRgbKeyboardPreview(
                         topLeft = r.topLeft,
                         size = Size(r.width, r.height),
                         cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                        alpha = 0.80f,
+                        alpha = 0.75f,
                         style = Stroke(width = borderStrokePx * 1.15f)
+                    )
+                }
+
+                // Draw Glide Swipe Trail
+                if (glideTrail.size >= 2) {
+                    val path = Path().apply {
+                        moveTo(glideTrail[0].point.x, glideTrail[0].point.y)
+                        for (i in 1 until glideTrail.size) {
+                            lineTo(glideTrail[i].point.x, glideTrail[i].point.y)
+                        }
+                    }
+                    drawPath(
+                        path = path,
+                        color = glideAccent,
+                        alpha = 0.42f,
+                        style = Stroke(
+                            width = with(density) { 6.5.dp.toPx() },
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                    drawPath(
+                        path = path,
+                        color = Color.White,
+                        alpha = 0.88f,
+                        style = Stroke(
+                            width = with(density) { 2.5.dp.toPx() },
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
                     )
                 }
             }
@@ -1196,7 +1316,7 @@ fun InteractiveRgbKeyboardPreview(
         // Floating Key Popup Preview
         val popupLabel = pressedKeyLabel
         val popupAnchor = pressedKeyRect
-        if (popupLabel != null && popupAnchor != null && panelMode == PreviewPanelMode.KEYBOARD) {
+        if (keyPopupEnabled && !isGlideDragging && popupLabel != null && popupAnchor != null && panelMode == PreviewPanelMode.KEYBOARD) {
             val popupW = with(density) { 46.dp.toPx() }
             val popupH = with(density) { 52.dp.toPx() }
             val containerW = keyboardCoords?.size?.width?.toFloat() ?: 1000f
@@ -1209,11 +1329,51 @@ fun InteractiveRgbKeyboardPreview(
                     .offset { IntOffset(targetX.roundToInt(), targetY.roundToInt()) }
                     .size(46.dp, 52.dp)
                     .background(Color(0xFF282A36), RoundedCornerShape(10.dp))
-                    .border(1.2.dp, pressedAccentColor, RoundedCornerShape(10.dp)),
+                    .border(0.9.dp, pressedAccentColor, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(text = popupLabel, fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
+        }
+    }
+}
+
+@Composable
+private fun PreviewSettingRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF161820))
+            .border(0.75.dp, Color(0xFF252836), RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(subtitle, fontSize = 10.sp, color = Color(0xFF8E93A6))
+        }
+        Box(
+            modifier = Modifier
+                .width(46.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (checked) accentColor else Color(0xFF252836)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                if (checked) "ON" else "OFF",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (checked) Color.Black else Color(0xFFB0B5C4)
+            )
         }
     }
 }
@@ -1232,10 +1392,7 @@ private fun RowScope.DashboardNavIcon(
             .height(34.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (active) Color(0xFF1E222E) else Color.Transparent)
-            .then(
-                if (active) Modifier.border(1.dp, accentColor, RoundedCornerShape(8.dp))
-                else Modifier
-            )
+            .then(if (active) Modifier.border(0.9.dp, accentColor, RoundedCornerShape(8.dp)) else Modifier)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -1287,7 +1444,7 @@ private fun DashboardModeCard(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF181A22))
-                .border(if (selected) 2.dp else 1.dp, if (selected) accentColor else Color(0xFF2F3242), RoundedCornerShape(10.dp))
+                .border(if (selected) 1.4.dp else 0.75.dp, if (selected) accentColor else Color(0xFF2B2E3D), RoundedCornerShape(10.dp))
                 .padding(6.dp)
         ) {
             Column(
@@ -1362,7 +1519,7 @@ private fun KeyboardKeyCap(
             }
             .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
-            .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+            .border(0.6.dp, Color(0xFF20222C), RoundedCornerShape(8.dp))
             .pointerInput(keyId, label) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
