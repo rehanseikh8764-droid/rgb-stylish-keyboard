@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
@@ -18,13 +20,16 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
 import kotlin.math.hypot
+import kotlin.math.pow
 
 class RGBKeyboardService : InputMethodService() {
 
@@ -36,15 +41,15 @@ class RGBKeyboardService : InputMethodService() {
             keyColor = AndroidColor.parseColor("#1A1B22"),
             specialKeyColor = AndroidColor.parseColor("#14151B"),
             textColor = AndroidColor.WHITE,
-            accentColor = AndroidColor.parseColor("#00FFFF"),
+            accentColor = AndroidColor.parseColor("#00E5FF"),
             waveColors = intArrayOf(
-                AndroidColor.parseColor("#FF0055"),
-                AndroidColor.parseColor("#FF6600"),
-                AndroidColor.parseColor("#FFD700"),
-                AndroidColor.parseColor("#00FF66"),
-                AndroidColor.parseColor("#00FFFF"),
-                AndroidColor.parseColor("#3366FF"),
-                AndroidColor.parseColor("#AA00FF")
+                AndroidColor.parseColor("#FF2A6D"),
+                AndroidColor.parseColor("#FF7A00"),
+                AndroidColor.parseColor("#FFE600"),
+                AndroidColor.parseColor("#00FF87"),
+                AndroidColor.parseColor("#00E5FF"),
+                AndroidColor.parseColor("#3D5AFE"),
+                AndroidColor.parseColor("#B5179E")
             )
         ),
         KeyboardThemeInfo(
@@ -53,13 +58,12 @@ class RGBKeyboardService : InputMethodService() {
             keyColor = AndroidColor.parseColor("#1A1B22"),
             specialKeyColor = AndroidColor.parseColor("#14151B"),
             textColor = AndroidColor.parseColor("#FFE6FA"),
-            accentColor = AndroidColor.parseColor("#FF0055"),
+            accentColor = AndroidColor.parseColor("#FF2A6D"),
             waveColors = intArrayOf(
-                AndroidColor.parseColor("#FF0055"),
-                AndroidColor.parseColor("#FF3399"),
-                AndroidColor.parseColor("#FF66CC"),
-                AndroidColor.parseColor("#FFFFFF"),
-                AndroidColor.parseColor("#CC00FF"),
+                AndroidColor.parseColor("#FF2A6D"),
+                AndroidColor.parseColor("#FF5CA8"),
+                AndroidColor.parseColor("#FF99CC"),
+                AndroidColor.parseColor("#D500F9"),
                 AndroidColor.parseColor("#AA00FF")
             )
         ),
@@ -69,14 +73,13 @@ class RGBKeyboardService : InputMethodService() {
             keyColor = AndroidColor.parseColor("#1A1B22"),
             specialKeyColor = AndroidColor.parseColor("#14151B"),
             textColor = AndroidColor.parseColor("#E0F7FF"),
-            accentColor = AndroidColor.parseColor("#00FFFF"),
+            accentColor = AndroidColor.parseColor("#00E5FF"),
             waveColors = intArrayOf(
-                AndroidColor.parseColor("#00FFFF"),
-                AndroidColor.parseColor("#00CCFF"),
-                AndroidColor.parseColor("#0088FF"),
-                AndroidColor.parseColor("#FFFFFF"),
+                AndroidColor.parseColor("#00E5FF"),
+                AndroidColor.parseColor("#29B6F6"),
+                AndroidColor.parseColor("#00B0FF"),
                 AndroidColor.parseColor("#00FFCC"),
-                AndroidColor.parseColor("#3344FF")
+                AndroidColor.parseColor("#3D5AFE")
             )
         ),
         KeyboardThemeInfo(
@@ -85,14 +88,13 @@ class RGBKeyboardService : InputMethodService() {
             keyColor = AndroidColor.parseColor("#1A1B22"),
             specialKeyColor = AndroidColor.parseColor("#14151B"),
             textColor = AndroidColor.parseColor("#FFF6DB"),
-            accentColor = AndroidColor.parseColor("#FFD700"),
+            accentColor = AndroidColor.parseColor("#FFD740"),
             waveColors = intArrayOf(
-                AndroidColor.parseColor("#FFD700"),
-                AndroidColor.parseColor("#FFA500"),
-                AndroidColor.parseColor("#FFEE55"),
-                AndroidColor.parseColor("#FFFFFF"),
-                AndroidColor.parseColor("#FF8800"),
-                AndroidColor.parseColor("#FFD700")
+                AndroidColor.parseColor("#FFD740"),
+                AndroidColor.parseColor("#FFAB00"),
+                AndroidColor.parseColor("#FFE57F"),
+                AndroidColor.parseColor("#FF9100"),
+                AndroidColor.parseColor("#FFD740")
             )
         ),
         KeyboardThemeInfo(
@@ -101,14 +103,13 @@ class RGBKeyboardService : InputMethodService() {
             keyColor = AndroidColor.parseColor("#1A1B22"),
             specialKeyColor = AndroidColor.parseColor("#14151B"),
             textColor = AndroidColor.parseColor("#E0FFE6"),
-            accentColor = AndroidColor.parseColor("#00FF66"),
+            accentColor = AndroidColor.parseColor("#00FF87"),
             waveColors = intArrayOf(
-                AndroidColor.parseColor("#00FF66"),
-                AndroidColor.parseColor("#33FF99"),
-                AndroidColor.parseColor("#00CC44"),
-                AndroidColor.parseColor("#FFFFFF"),
-                AndroidColor.parseColor("#99FF00"),
-                AndroidColor.parseColor("#00FF66")
+                AndroidColor.parseColor("#00FF87"),
+                AndroidColor.parseColor("#69F0AE"),
+                AndroidColor.parseColor("#00E676"),
+                AndroidColor.parseColor("#B9F6CA"),
+                AndroidColor.parseColor("#00C853")
             )
         )
     )
@@ -117,17 +118,25 @@ class RGBKeyboardService : InputMethodService() {
     private var isUppercase = false
     private var isSymbolsMode = false
     private var isEmojiMode = false
+    private var isClipboardMode = false
 
     private var rootLayout: FixedHeightFrameLayout? = null
     private var contentLayout: LinearLayout? = null
     private var keysContainer: LinearLayout? = null
     private var fontScroll: LinearLayout? = null
+    private var copyButtonView: TextView? = null
     private var rgbBorderOverlay: RgbBorderOverlayView? = null
     private var popupTextView: TextView? = null
 
     private val registeredKeyViews = mutableListOf<View>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backspaceRunnable: Runnable? = null
+
+    private var clipboardManager: ClipboardManager? = null
+    private val clipboardHistory = mutableListOf<String>()
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        readPrimaryClipIntoHistory()
+    }
 
     data class KeyboardThemeInfo(
         val name: String,
@@ -139,10 +148,6 @@ class RGBKeyboardService : InputMethodService() {
         val waveColors: IntArray
     )
 
-    /**
-     * Forces the root IME view to remain strictly compact (275dp) so it never stretches
-     * to fullscreen height even on API 35/36 edge-to-edge IME windows.
-     */
     class FixedHeightFrameLayout(
         context: Context,
         private val targetHeightPx: Int
@@ -159,8 +164,8 @@ class RGBKeyboardService : InputMethodService() {
     }
 
     /**
-     * Draws Desh-Keyboard-style radial RGB shockwaves strictly along the rounded borders
-     * and corners of every key, spreading smoothly from the tapped key across the entire keyboard.
+     * Draws smooth, soft-luminous Desh-Keyboard-style radial RGB waves strictly along
+     * the rounded borders and corners of every key.
      */
     class RgbBorderOverlayView(
         context: Context,
@@ -177,20 +182,20 @@ class RGBKeyboardService : InputMethodService() {
         private val activeWaves = mutableListOf<Wave>()
         private val density = context.resources.displayMetrics.density
         private val cornerRadiusPx = 8f * density
-        private val bandWidthPx = 185f * density
-        private val waveDurationMs = 720f
+        private val bandWidthPx = 275f * density
+        private val waveDurationMs = 1250f
 
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 1.8f * density
+            strokeWidth = 1.45f * density
         }
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 4.2f * density
+            strokeWidth = 2.9f * density
         }
         private val pressedBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.2f * density
+            strokeWidth = 1.6f * density
         }
 
         private var pressedKeyRect: RectF? = null
@@ -217,7 +222,7 @@ class RGBKeyboardService : InputMethodService() {
 
         fun addWave(cx: Float, cy: Float, colors: IntArray) {
             activeWaves.add(Wave(cx, cy, SystemClock.uptimeMillis(), colors))
-            if (activeWaves.size > 8) {
+            if (activeWaves.size > 10) {
                 activeWaves.removeAt(0)
             }
             postInvalidateOnAnimation()
@@ -260,7 +265,7 @@ class RGBKeyboardService : InputMethodService() {
             if (keyRects.isEmpty()) return
 
             val now = SystemClock.uptimeMillis()
-            val maxDist = hypot(width.toFloat().coerceAtLeast(1f), height.toFloat().coerceAtLeast(1f)) * 1.05f
+            val maxDist = hypot(width.toFloat().coerceAtLeast(1f), height.toFloat().coerceAtLeast(1f)) * 1.15f
 
             val iterator = activeWaves.iterator()
             while (iterator.hasNext()) {
@@ -272,23 +277,23 @@ class RGBKeyboardService : InputMethodService() {
                 }
 
                 val progress = (elapsed / waveDurationMs).coerceIn(0f, 1f)
-                // Ease-out expansion so wave bursts quickly from the pressed key and glides across corners
-                val eased = 1f - (1f - progress) * (1f - progress)
+                // Smooth graceful expansion across the keyboard like Desh Hindi Keyboard
+                val eased = 1f - (1f - progress).pow(1.75f)
                 val frontRadius = eased * maxDist
-                val outerRadius = (frontRadius + bandWidthPx * 0.45f).coerceAtLeast(2f)
+                val outerRadius = (frontRadius + bandWidthPx * 0.5f).coerceAtLeast(2f)
                 val innerRadius = (frontRadius - bandWidthPx * 0.65f).coerceAtLeast(0f)
 
                 val alphaFactor = when {
-                    progress < 0.15f -> 1f
-                    else -> (1f - ((progress - 0.15f) / 0.85f)).coerceIn(0f, 1f)
+                    progress < 0.25f -> 1f
+                    else -> (1f - ((progress - 0.25f) / 0.75f)).coerceIn(0f, 1f)
                 }
 
                 val n = wave.colors.size
                 val shaderColors = IntArray(n + 2)
                 val shaderStops = FloatArray(n + 2)
 
-                val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.92f)
-                val span = (1f - startStop).coerceAtLeast(0.08f)
+                val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.90f)
+                val span = (1f - startStop).coerceAtLeast(0.10f)
 
                 shaderColors[0] = AndroidColor.TRANSPARENT
                 shaderStops[0] = startStop
@@ -296,7 +301,7 @@ class RGBKeyboardService : InputMethodService() {
                 for (i in 0 until n) {
                     shaderColors[i + 1] = wave.colors[i]
                     val t = (i + 0.5f) / n.toFloat()
-                    shaderStops[i + 1] = (startStop + t * span * 0.9f).coerceIn(shaderStops[i], 0.99f)
+                    shaderStops[i + 1] = (startStop + t * span * 0.92f).coerceIn(shaderStops[i], 0.99f)
                 }
 
                 shaderColors[n + 1] = AndroidColor.TRANSPARENT
@@ -312,10 +317,10 @@ class RGBKeyboardService : InputMethodService() {
                 )
 
                 glowPaint.shader = shader
-                glowPaint.alpha = (alphaFactor * 105f).toInt().coerceIn(0, 255)
+                glowPaint.alpha = (alphaFactor * 52f).toInt().coerceIn(0, 255)
 
                 borderPaint.shader = shader
-                borderPaint.alpha = (alphaFactor * 255f).toInt().coerceIn(0, 255)
+                borderPaint.alpha = (alphaFactor * 215f).toInt().coerceIn(0, 255)
 
                 for (rect in keyRects) {
                     tempRect.set(rect)
@@ -324,10 +329,9 @@ class RGBKeyboardService : InputMethodService() {
                 }
             }
 
-            // Highlight currently pressed key border crisply
             pressedKeyRect?.let { r ->
                 pressedBorderPaint.color = pressedKeyColor
-                pressedBorderPaint.alpha = 230
+                pressedBorderPaint.alpha = 180
                 canvas.drawRoundRect(r, cornerRadiusPx, cornerRadiusPx, pressedBorderPaint)
             }
 
@@ -335,6 +339,115 @@ class RGBKeyboardService : InputMethodService() {
                 postInvalidateOnAnimation()
             }
         }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        loadClipboardHistory()
+        try {
+            clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboardManager?.addPrimaryClipChangedListener(clipListener)
+            readPrimaryClipIntoHistory()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            clipboardManager?.removePrimaryClipChangedListener(clipListener)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        super.onDestroy()
+    }
+
+    private fun loadClipboardHistory() {
+        try {
+            val prefs = getSharedPreferences("rgb_kb_prefs", Context.MODE_PRIVATE)
+            val jsonStr = prefs.getString("clip_history", null) ?: return
+            val arr = JSONArray(jsonStr)
+            clipboardHistory.clear()
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i)
+                if (item.isNotEmpty()) clipboardHistory.add(item)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun saveClipboardHistory() {
+        try {
+            val arr = JSONArray()
+            for (item in clipboardHistory) {
+                arr.put(item)
+            }
+            getSharedPreferences("rgb_kb_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("clip_history", arr.toString())
+                .apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun addToClipboardHistory(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        clipboardHistory.remove(trimmed)
+        clipboardHistory.add(0, trimmed)
+        if (clipboardHistory.size > 15) {
+            clipboardHistory.subList(15, clipboardHistory.size).clear()
+        }
+        saveClipboardHistory()
+    }
+
+    private fun readPrimaryClipIntoHistory() {
+        try {
+            val clip = clipboardManager?.primaryClip ?: return
+            if (clip.itemCount > 0) {
+                val text = clip.getItemAt(0).coerceToText(this)?.toString()
+                if (!text.isNullOrBlank()) {
+                    addToClipboardHistory(text)
+                    if (isClipboardMode) {
+                        mainHandler.post { refreshKeyboardLayout() }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun copyCurrentTextToClipboard() {
+        try {
+            val ic = currentInputConnection
+            val selected = ic?.getSelectedText(0)?.toString()
+            val textToCopy = if (!selected.isNullOrEmpty()) {
+                selected
+            } else {
+                ic?.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+            }
+            if (!textToCopy.isNullOrEmpty()) {
+                val cm = clipboardManager ?: (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                cm?.setPrimaryClip(ClipData.newPlainText("RGB Keyboard", textToCopy))
+                addToClipboardHistory(textToCopy)
+                showCopyFeedback("Copied!")
+            } else {
+                showCopyFeedback("Empty")
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun showCopyFeedback(msg: String) {
+        val btn = copyButtonView ?: return
+        btn.text = msg
+        mainHandler.postDelayed({
+            copyButtonView?.text = "✂ Copy"
+        }, 1000)
     }
 
     override fun onEvaluateFullscreenMode(): Boolean {
@@ -397,7 +510,7 @@ class RGBKeyboardService : InputMethodService() {
             root.addView(overlay)
 
             val popup = TextView(this).apply {
-                textSize = 26f
+                textSize = 25f
                 setTextColor(AndroidColor.WHITE)
                 gravity = Gravity.CENTER
                 visibility = View.GONE
@@ -407,8 +520,8 @@ class RGBKeyboardService : InputMethodService() {
             root.addView(
                 popup,
                 FrameLayout.LayoutParams(
-                    (52 * density).toInt(),
-                    (56 * density).toInt()
+                    (50 * density).toInt(),
+                    (54 * density).toInt()
                 )
             )
 
@@ -423,6 +536,7 @@ class RGBKeyboardService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         try {
             super.onStartInputView(info, restarting)
+            readPrimaryClipIntoHistory()
             rootLayout?.post {
                 val r = rootLayout ?: return@post
                 if (r.width > 0 && r.height > 0) {
@@ -442,7 +556,7 @@ class RGBKeyboardService : InputMethodService() {
             val title = TextView(this@RGBKeyboardService).apply {
                 text = "RGB Keyboard"
                 textSize = 14f
-                setTextColor(AndroidColor.parseColor("#00FFFF"))
+                setTextColor(AndroidColor.parseColor("#00E5FF"))
                 gravity = Gravity.CENTER
             }
             addView(title, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -458,15 +572,14 @@ class RGBKeyboardService : InputMethodService() {
         }
 
         val density = resources.displayMetrics.density
-        val popupW = (50 * density).toInt()
-        val popupH = (56 * density).toInt()
-        val theme = themes[currentThemeIndex]
+        val popupW = (48 * density).toInt()
+        val popupH = (54 * density).toInt()
 
         popup.text = text
         popup.background = GradientDrawable().apply {
-            setColor(AndroidColor.parseColor("#242630"))
+            setColor(AndroidColor.parseColor("#282A36"))
             cornerRadius = 10f * density
-            setStroke((1.8f * density).toInt().coerceAtLeast(1), theme.accentColor)
+            setStroke((1 * density).toInt().coerceAtLeast(1), AndroidColor.parseColor("#45485A"))
         }
 
         val anchorLoc = intArrayOf(0, 0)
@@ -575,24 +688,90 @@ class RGBKeyboardService : InputMethodService() {
         fontThemeBar.addView(scrollContent)
         content.addView(fontThemeBar)
 
-        // 2. Quick Emoji Strip (34dp - clean Desh Keyboard style)
+        // 2. Utility Bar: Fixed [📋 Clipboard] & [✂ Copy] + Quick Emoji Strip (34dp)
         val emojiBarHeight = (34 * density).toInt()
-        val emojiScroll = HorizontalScrollView(this).apply {
+        val secondBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, emojiBarHeight).apply {
                 bottomMargin = (3 * density).toInt()
             }
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        // Clipboard Toggle Chip
+        val clipboardChip = TextView(this).apply {
+            text = "📋"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+            background = GradientDrawable().apply {
+                setColor(if (isClipboardMode) theme.accentColor else AndroidColor.parseColor("#1A1B22"))
+                cornerRadius = 6f * density
+                setStroke(
+                    (1f * density).toInt().coerceAtLeast(1),
+                    if (isClipboardMode) theme.accentColor else AndroidColor.parseColor("#2B2D3A")
+                )
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                triggerRgbWaveFromView(it)
+                isEmojiMode = false
+                isClipboardMode = !isClipboardMode
+                readPrimaryClipIntoHistory()
+                rebuildToolbarsAndKeyboard()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                (30 * density).toInt()
+            ).apply {
+                marginEnd = (4 * density).toInt()
+            }
+        }
+        secondBar.addView(clipboardChip)
+
+        // Quick Copy Button Chip
+        val copyChip = TextView(this).apply {
+            text = "✂ Copy"
+            textSize = 11f
+            setTextColor(theme.textColor)
+            gravity = Gravity.CENTER
+            setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+            background = GradientDrawable().apply {
+                setColor(AndroidColor.parseColor("#1A1B22"))
+                cornerRadius = 6f * density
+                setStroke((1f * density).toInt().coerceAtLeast(1), AndroidColor.parseColor("#2B2D3A"))
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                triggerRgbWaveFromView(it)
+                copyCurrentTextToClipboard()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                (30 * density).toInt()
+            ).apply {
+                marginEnd = (4 * density).toInt()
+            }
+        }
+        copyButtonView = copyChip
+        secondBar.addView(copyChip)
+
+        // Scrollable Quick Emojis
+        val emojiScroll = HorizontalScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             isHorizontalScrollBarEnabled = false
         }
         val emojiContent = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
         }
         val quickEmojis = listOf("😀", "😂", "❤️", "🙏", "😍", "🥰", "🤣", "👍", "😭", "😁", "🔥", "✨", "🙌", "😎", "🥳")
         for (em in quickEmojis) {
             val eb = TextView(this).apply {
                 text = em
-                textSize = 19f
+                textSize = 18f
                 gravity = Gravity.CENTER
                 isClickable = true
                 isFocusable = true
@@ -601,13 +780,14 @@ class RGBKeyboardService : InputMethodService() {
                     commitChar(em)
                 }
             }
-            val lp = LinearLayout.LayoutParams((38 * density).toInt(), (32 * density).toInt()).apply {
+            val lp = LinearLayout.LayoutParams((34 * density).toInt(), (32 * density).toInt()).apply {
                 marginEnd = (2 * density).toInt()
             }
             emojiContent.addView(eb, lp)
         }
         emojiScroll.addView(emojiContent)
-        content.addView(emojiScroll)
+        secondBar.addView(emojiScroll)
+        content.addView(secondBar)
     }
 
     private fun createToolbarChip(
@@ -687,6 +867,11 @@ class RGBKeyboardService : InputMethodService() {
         registeredKeyViews.clear()
         val theme = themes[currentThemeIndex]
 
+        if (isClipboardMode) {
+            buildClipboardPanel(theme)
+            return
+        }
+
         if (isEmojiMode) {
             buildEmojiGrid(theme)
             return
@@ -706,13 +891,11 @@ class RGBKeyboardService : InputMethodService() {
 
         val density = resources.displayMetrics.density
         val rowHeight = (52 * density).toInt()
-        val vGap = (2 * density).toInt() // 2dp top + 2dp bottom = 4dp vertical gap
-        val hGap = (2 * density).toInt() // 2dp left + 2dp right = 4dp horizontal gap
+        val vGap = (2 * density).toInt()
+        val hGap = (2 * density).toInt()
 
-        // Row 1 (q-p with subtle 1-0 hints)
         container.addView(createKeyRow(row1, theme, !isSymbolsMode, rowHeight, vGap, hGap))
 
-        // Row 2 (a-l with slight side padding on letter mode like Gboard/Desh)
         val row2View = createKeyRow(row2, theme, false, rowHeight, vGap, hGap)
         if (!isSymbolsMode) {
             val sidePad = (16 * density).toInt()
@@ -720,7 +903,6 @@ class RGBKeyboardService : InputMethodService() {
         }
         container.addView(row2View)
 
-        // Row 3 (Shift + z-m + Backspace)
         val row3Layout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowHeight).apply {
@@ -743,7 +925,6 @@ class RGBKeyboardService : InputMethodService() {
         row3Layout.addView(deleteBtn)
         container.addView(row3Layout)
 
-        // Row 4 (?123, Emoji, Space, Period, Enter)
         val row4Layout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowHeight).apply {
@@ -758,6 +939,7 @@ class RGBKeyboardService : InputMethodService() {
         })
 
         row4Layout.addView(createSpecialKey("😀", 1.0f, theme, hGap, rowHeight) {
+            isClipboardMode = false
             isEmojiMode = true
             refreshKeyboardLayout()
         })
@@ -770,11 +952,108 @@ class RGBKeyboardService : InputMethodService() {
             commitChar(".")
         })
 
-        row4Layout.addView(createSpecialKey("⏎", 1.5f, theme, hGap, rowHeight, isAccent = true) {
+        // Sleek dark Enter key matching Desh Keyboard (accent arrow, dark keycap so RGB border wave shows cleanly)
+        row4Layout.addView(createSpecialKey("⏎", 1.5f, theme, hGap, rowHeight, labelSizeSp = 18f, isAccentIcon = true) {
             handleEnter()
         })
 
         container.addView(row4Layout)
+    }
+
+    private fun buildClipboardPanel(theme: KeyboardThemeInfo) {
+        val container = keysContainer ?: return
+        val density = resources.displayMetrics.density
+
+        // Action Header Row
+        val actionHeight = (38 * density).toInt()
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, actionHeight).apply {
+                bottomMargin = (4 * density).toInt()
+            }
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        actionRow.addView(createSpecialKey("✂ Copy Text", 1.2f, theme, (2 * density).toInt(), actionHeight, labelSizeSp = 12f) {
+            copyCurrentTextToClipboard()
+            refreshKeyboardLayout()
+        })
+
+        actionRow.addView(createSpecialKey("📋 Paste Latest", 1.3f, theme, (2 * density).toInt(), actionHeight, labelSizeSp = 12f, isAccentIcon = true) {
+            readPrimaryClipIntoHistory()
+            val latest = clipboardHistory.firstOrNull()
+            if (!latest.isNullOrEmpty()) {
+                currentInputConnection?.commitText(latest, 1)
+            }
+        })
+
+        actionRow.addView(createSpecialKey("🗑 Clear", 0.9f, theme, (2 * density).toInt(), actionHeight, labelSizeSp = 12f) {
+            clipboardHistory.clear()
+            saveClipboardHistory()
+            refreshKeyboardLayout()
+        })
+
+        container.addView(actionRow)
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (134 * density).toInt())
+        }
+        val listCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        if (clipboardHistory.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "Clipboard is empty. Tap '✂ Copy Text' or copy anything to paste here."
+                textSize = 12f
+                setTextColor(AndroidColor.parseColor("#8A8D9A"))
+                gravity = Gravity.CENTER
+                setPadding(16, 40, 16, 40)
+            }
+            listCol.addView(emptyTv)
+        } else {
+            for (clipText in clipboardHistory) {
+                val itemView = TextView(this).apply {
+                    text = clipText.replace("\n", " ")
+                    maxLines = 2
+                    textSize = 13f
+                    setTextColor(theme.textColor)
+                    background = createIdleKeyBackground(theme.keyColor, 8f)
+                    setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        triggerRgbWaveFromView(it)
+                        currentInputConnection?.commitText(clipText, 1)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        bottomMargin = (4 * density).toInt()
+                    }
+                }
+                registeredKeyViews.add(itemView)
+                listCol.addView(itemView)
+            }
+        }
+        scroll.addView(listCol)
+        container.addView(scroll)
+
+        val backRowHeight = (40 * density).toInt()
+        val backLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, backRowHeight).apply {
+                topMargin = (4 * density).toInt()
+            }
+            gravity = Gravity.CENTER
+        }
+        backLayout.addView(createSpecialKey("⌨ Back to Keyboard", 1.0f, theme, (2 * density).toInt(), backRowHeight, labelSizeSp = 13f, isAccentIcon = true) {
+            isClipboardMode = false
+            rebuildToolbarsAndKeyboard()
+        })
+        container.addView(backLayout)
     }
 
     private fun createKeyRow(
@@ -854,7 +1133,7 @@ class RGBKeyboardService : InputMethodService() {
                     showKeyPopup(v, k)
                     rgbBorderOverlay?.setPressedKey(v, theme.accentColor)
                     triggerRgbWaveFromView(v)
-                    v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(40).start()
+                    v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(40).start()
                 }
                 MotionEvent.ACTION_UP -> {
                     hideKeyPopup()
@@ -881,15 +1160,11 @@ class RGBKeyboardService : InputMethodService() {
         hGap: Int,
         rowHeight: Int,
         labelSizeSp: Float = 14f,
-        isAccent: Boolean = false,
+        isAccentIcon: Boolean = false,
         isSpace: Boolean = false,
         onClick: () -> Unit
     ): View {
-        val bgColor = when {
-            isAccent -> theme.accentColor
-            isSpace -> theme.keyColor
-            else -> theme.specialKeyColor
-        }
+        val bgColor = if (isSpace) theme.keyColor else theme.specialKeyColor
         val keyLayout = FrameLayout(this).apply {
             background = createIdleKeyBackground(bgColor, 8f)
             isClickable = true
@@ -905,7 +1180,7 @@ class RGBKeyboardService : InputMethodService() {
             textSize = labelSizeSp
             setTextColor(
                 when {
-                    isAccent -> AndroidColor.BLACK
+                    isAccentIcon -> theme.accentColor
                     isSpace -> AndroidColor.parseColor("#9A9DAA")
                     else -> theme.textColor
                 }
@@ -923,7 +1198,7 @@ class RGBKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_DOWN -> {
                     rgbBorderOverlay?.setPressedKey(v, theme.accentColor)
                     triggerRgbWaveFromView(v)
-                    v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(40).start()
+                    v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(40).start()
                 }
                 MotionEvent.ACTION_UP -> {
                     rgbBorderOverlay?.setPressedKey(null, theme.accentColor)
@@ -1047,7 +1322,7 @@ class RGBKeyboardService : InputMethodService() {
             }
             gravity = Gravity.CENTER
         }
-        backLayout.addView(createSpecialKey("ABC Keyboard", 1.0f, theme, (2 * density).toInt(), backRowHeight, isAccent = true) {
+        backLayout.addView(createSpecialKey("ABC Keyboard", 1.0f, theme, (2 * density).toInt(), backRowHeight, isAccentIcon = true) {
             isEmojiMode = false
             refreshKeyboardLayout()
         })
@@ -1059,7 +1334,7 @@ class RGBKeyboardService : InputMethodService() {
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = radiusDp * density
-            setStroke((1 * density).toInt().coerceAtLeast(1), AndroidColor.parseColor("#282A36"))
+            setStroke((1 * density).toInt().coerceAtLeast(1), AndroidColor.parseColor("#242630"))
         }
     }
 

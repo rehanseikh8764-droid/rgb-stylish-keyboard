@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.ui.theme.MyApplicationTheme
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -96,59 +99,59 @@ fun MainScreen() {
         listOf(
             PreviewTheme(
                 name = "Rainbow Wave",
-                accent = Color(0xFF00FFFF),
+                accent = Color(0xFF00E5FF),
                 waveColors = listOf(
-                    Color(0xFFFF0055),
-                    Color(0xFFFF6600),
-                    Color(0xFFFFD700),
-                    Color(0xFF00FF66),
-                    Color(0xFF00FFFF),
-                    Color(0xFF3366FF),
-                    Color(0xFFAA00FF)
+                    Color(0xFFFF2A6D),
+                    Color(0xFFFF7A00),
+                    Color(0xFFFFE600),
+                    Color(0xFF00FF87),
+                    Color(0xFF00E5FF),
+                    Color(0xFF3D5AFE),
+                    Color(0xFFB5179E)
                 )
             ),
             PreviewTheme(
                 name = "Neon Pink",
-                accent = Color(0xFFFF0055),
+                accent = Color(0xFFFF2A6D),
                 waveColors = listOf(
-                    Color(0xFFFF0055),
-                    Color(0xFFFF3399),
-                    Color(0xFFFFFFFF),
-                    Color(0xFFCC00FF),
-                    Color(0xFFFF0055)
+                    Color(0xFFFF2A6D),
+                    Color(0xFFFF5CA8),
+                    Color(0xFFFF99CC),
+                    Color(0xFFD500F9),
+                    Color(0xFFAA00FF)
                 )
             ),
             PreviewTheme(
                 name = "Cyber Blue",
-                accent = Color(0xFF00FFFF),
+                accent = Color(0xFF00E5FF),
                 waveColors = listOf(
-                    Color(0xFF00FFFF),
-                    Color(0xFF0099FF),
-                    Color(0xFFFFFFFF),
+                    Color(0xFF00E5FF),
+                    Color(0xFF29B6F6),
+                    Color(0xFF00B0FF),
                     Color(0xFF00FFCC),
-                    Color(0xFF3355FF)
+                    Color(0xFF3D5AFE)
                 )
             ),
             PreviewTheme(
                 name = "Gold",
-                accent = Color(0xFFFFD700),
+                accent = Color(0xFFFFD740),
                 waveColors = listOf(
-                    Color(0xFFFFD700),
-                    Color(0xFFFFA500),
-                    Color(0xFFFFFFFF),
-                    Color(0xFFFFEE55),
-                    Color(0xFFFF8800)
+                    Color(0xFFFFD740),
+                    Color(0xFFFFAB00),
+                    Color(0xFFFFE57F),
+                    Color(0xFFFF9100),
+                    Color(0xFFFFD740)
                 )
             ),
             PreviewTheme(
                 name = "Matrix Green",
-                accent = Color(0xFF00FF66),
+                accent = Color(0xFF00FF87),
                 waveColors = listOf(
-                    Color(0xFF00FF66),
-                    Color(0xFF33FF99),
-                    Color(0xFFFFFFFF),
-                    Color(0xFF99FF00),
-                    Color(0xFF00CC44)
+                    Color(0xFF00FF87),
+                    Color(0xFF69F0AE),
+                    Color(0xFF00E676),
+                    Color(0xFFB9F6CA),
+                    Color(0xFF00C853)
                 )
             )
         )
@@ -322,7 +325,8 @@ fun MainScreen() {
                     testText = testText.dropLast(1)
                 }
             },
-            onEnter = { testText += "\n" }
+            onEnter = { testText += "\n" },
+            currentText = testText
         )
     }
 }
@@ -341,8 +345,10 @@ private fun InteractiveRgbKeyboardPreview(
     onToggleSymbols: () -> Unit,
     onCommitText: (String) -> Unit,
     onBackspace: () -> Unit,
-    onEnter: () -> Unit
+    onEnter: () -> Unit,
+    currentText: String
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
     val keyRects = remember { mutableStateMapOf<String, Rect>() }
     var keyboardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -353,11 +359,41 @@ private fun InteractiveRgbKeyboardPreview(
     var pressedKeyLabel by remember { mutableStateOf<String?>(null) }
     var pressedKeyRect by remember { mutableStateOf<Rect?>(null) }
 
-    val waveDurationNanos = 720_000_000L
-    val bandWidthPx = with(density) { 185.dp.toPx() }
+    var isClipboardMode by remember { mutableStateOf(false) }
+    var copyLabel by remember { mutableStateOf("✂ Copy") }
+    val clipHistory = remember { mutableStateListOf<String>() }
+
+    val waveDurationNanos = 1_250_000_000L
+    val bandWidthPx = with(density) { 275.dp.toPx() }
     val cornerRadiusPx = with(density) { 8.dp.toPx() }
-    val borderStrokePx = with(density) { 1.8.dp.toPx() }
-    val glowStrokePx = with(density) { 4.2.dp.toPx() }
+    val borderStrokePx = with(density) { 1.45.dp.toPx() }
+    val glowStrokePx = with(density) { 2.9.dp.toPx() }
+
+    fun syncClipboardHistory() {
+        try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clip = cm?.primaryClip
+            if (clip != null && clip.itemCount > 0) {
+                val txt = clip.getItemAt(0).coerceToText(context)?.toString()?.trim()
+                if (!txt.isNullOrEmpty()) {
+                    clipHistory.remove(txt)
+                    clipHistory.add(0, txt)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        syncClipboardHistory()
+    }
+
+    LaunchedEffect(copyLabel) {
+        if (copyLabel != "✂ Copy") {
+            kotlinx.coroutines.delay(1000)
+            copyLabel = "✂ Copy"
+        }
+    }
 
     LaunchedEffect(waves.size) {
         while (waves.isNotEmpty()) {
@@ -372,7 +408,7 @@ private fun InteractiveRgbKeyboardPreview(
         val now = System.nanoTime()
         frameTimeNanos = now
         waves.add(ActiveRgbWave(nextWaveId++, center, now, colors))
-        if (waves.size > 8) {
+        if (waves.size > 10) {
             waves.removeAt(0)
         }
     }
@@ -467,34 +503,171 @@ private fun InteractiveRgbKeyboardPreview(
                 }
             }
 
-            // 2. Quick Emoji Strip (34dp)
+            // 2. Utility Bar: Fixed [📋 Clipboard] & [✂ Copy] + Quick Emoji Strip (34dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    .height(34.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val quickEmojis = listOf("😀", "😂", "❤️", "🙏", "😍", "🥰", "🤣", "👍", "😭", "😁", "🔥", "✨", "🙌", "😎", "🥳")
-                for (em in quickEmojis) {
-                    Box(
-                        modifier = Modifier
-                            .width(36.dp)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable {
-                                onCommitText(em)
-                                keyboardCoords?.size?.let { s ->
-                                    spawnWave(Offset(s.width / 2f, 50f))
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = em, fontSize = 17.sp)
+                Box(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isClipboardMode) activeTheme.accent else Color(0xFF1A1B22))
+                        .border(
+                            1.dp,
+                            if (isClipboardMode) activeTheme.accent else Color(0xFF2B2D3A),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .clickable {
+                            syncClipboardHistory()
+                            isClipboardMode = !isClipboardMode
+                        }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "📋", fontSize = 14.sp)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF1A1B22))
+                        .border(1.dp, Color(0xFF2B2D3A), RoundedCornerShape(6.dp))
+                        .clickable {
+                            if (currentText.isNotEmpty()) {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("RGB Keyboard", currentText))
+                                clipHistory.remove(currentText.trim())
+                                clipHistory.add(0, currentText.trim())
+                                copyLabel = "Copied!"
+                            } else {
+                                copyLabel = "Empty"
+                            }
+                        }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = copyLabel, fontSize = 11.sp, color = Color.White)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val quickEmojis = listOf("😀", "😂", "❤️", "🙏", "😍", "🥰", "🤣", "👍", "😭", "😁", "🔥", "✨", "🙌", "😎", "🥳")
+                    for (em in quickEmojis) {
+                        Box(
+                            modifier = Modifier
+                                .width(34.dp)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    onCommitText(em)
+                                    keyboardCoords?.size?.let { s ->
+                                        spawnWave(Offset(s.width / 2f, 50f))
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = em, fontSize = 17.sp)
+                        }
                     }
                 }
             }
+
+            if (isClipboardMode) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF14151B))
+                                .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    syncClipboardHistory()
+                                    clipHistory.firstOrNull()?.let { onCommitText(it) }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("📋 Paste Latest", fontSize = 12.sp, color = activeTheme.accent)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF14151B))
+                                .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                .clickable { clipHistory.clear() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("🗑 Clear", fontSize = 12.sp, color = Color.White)
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (clipHistory.isEmpty()) {
+                            Text(
+                                text = "Clipboard is empty. Copy text using '✂ Copy' above.",
+                                fontSize = 12.sp,
+                                color = Color(0xFF8A8D9A),
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        } else {
+                            for (item in clipHistory) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF1A1B22))
+                                        .border(1.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                                        .clickable { onCommitText(item) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Text(text = item, fontSize = 13.sp, color = Color.White, maxLines = 2)
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF14151B))
+                            .border(1.dp, activeTheme.accent, RoundedCornerShape(8.dp))
+                            .clickable { isClipboardMode = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("⌨ Back to Keyboard", fontSize = 13.sp, color = activeTheme.accent)
+                    }
+                }
+            } else {
 
             // 3. Key Row 1 (q-p with subtle 1-0 hints) — 46dp
             val row1 = if (isSymbolsMode) listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
@@ -723,9 +896,9 @@ private fun InteractiveRgbKeyboardPreview(
                     keyId = "r4_enter",
                     label = "⏎",
                     hint = null,
-                    fontSizeSp = 17,
-                    bgColor = activeTheme.accent,
-                    textColor = Color.Black,
+                    fontSizeSp = 18,
+                    bgColor = Color(0xFF14151B),
+                    textColor = activeTheme.accent,
                     modifier = Modifier.weight(1.5f),
                     keyboardCoordsProvider = { keyboardCoords },
                     onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -738,6 +911,7 @@ private fun InteractiveRgbKeyboardPreview(
                         if (committed) onEnter()
                     }
                 )
+            }
             }
         }
 
@@ -755,21 +929,21 @@ private fun InteractiveRgbKeyboardPreview(
                 val elapsed = (now - wave.startTimeNanos).coerceAtLeast(0L).toFloat()
                 if (elapsed >= waveDurationNanos) continue
                 val progress = (elapsed / waveDurationNanos.toFloat()).coerceIn(0f, 1f)
-                val eased = 1f - (1f - progress) * (1f - progress)
+                val eased = 1f - (1f - progress).pow(1.75f)
                 val frontRadius = eased * maxDist
-                val outerRadius = (frontRadius + bandWidthPx * 0.45f).coerceAtLeast(2f)
+                val outerRadius = (frontRadius + bandWidthPx * 0.5f).coerceAtLeast(2f)
                 val innerRadius = (frontRadius - bandWidthPx * 0.65f).coerceAtLeast(0f)
 
-                val alphaFactor = if (progress < 0.15f) 1f else (1f - ((progress - 0.15f) / 0.85f)).coerceIn(0f, 1f)
-                val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.92f)
-                val span = (1f - startStop).coerceAtLeast(0.08f)
+                val alphaFactor = if (progress < 0.25f) 1f else (1f - ((progress - 0.25f) / 0.75f)).coerceIn(0f, 1f)
+                val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.90f)
+                val span = (1f - startStop).coerceAtLeast(0.10f)
 
                 val colorStops = mutableListOf<Pair<Float, Color>>()
                 colorStops.add(startStop to Color.Transparent)
                 val n = wave.colors.size
                 for (i in 0 until n) {
                     val t = (i + 0.5f) / n.toFloat()
-                    val stop = (startStop + t * span * 0.9f).coerceIn(startStop, 0.99f)
+                    val stop = (startStop + t * span * 0.92f).coerceIn(startStop, 0.99f)
                     colorStops.add(stop to wave.colors[i])
                 }
                 colorStops.add(1f to Color.Transparent)
@@ -786,7 +960,7 @@ private fun InteractiveRgbKeyboardPreview(
                         topLeft = r.topLeft,
                         size = Size(r.width, r.height),
                         cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                        alpha = alphaFactor * 0.42f,
+                        alpha = alphaFactor * 0.21f,
                         style = Stroke(width = glowStrokePx)
                     )
                     drawRoundRect(
@@ -794,7 +968,7 @@ private fun InteractiveRgbKeyboardPreview(
                         topLeft = r.topLeft,
                         size = Size(r.width, r.height),
                         cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                        alpha = alphaFactor,
+                        alpha = alphaFactor * 0.85f,
                         style = Stroke(width = borderStrokePx)
                     )
                 }
@@ -806,8 +980,8 @@ private fun InteractiveRgbKeyboardPreview(
                     topLeft = r.topLeft,
                     size = Size(r.width, r.height),
                     cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                    alpha = 0.92f,
-                    style = Stroke(width = borderStrokePx * 1.25f)
+                    alpha = 0.70f,
+                    style = Stroke(width = borderStrokePx * 1.1f)
                 )
             }
         }
@@ -815,7 +989,7 @@ private fun InteractiveRgbKeyboardPreview(
         // Floating Key Popup Preview above pressed key
         val popupLabel = pressedKeyLabel
         val popupAnchor = pressedKeyRect
-        if (popupLabel != null && popupAnchor != null) {
+        if (popupLabel != null && popupAnchor != null && !isClipboardMode) {
             val popupW = with(density) { 48.dp.toPx() }
             val popupH = with(density) { 54.dp.toPx() }
             val containerW = keyboardCoords?.size?.width?.toFloat() ?: 1000f
@@ -827,8 +1001,8 @@ private fun InteractiveRgbKeyboardPreview(
                     .zIndex(10f)
                     .offset { IntOffset(targetX.roundToInt(), targetY.roundToInt()) }
                     .size(48.dp, 54.dp)
-                    .background(Color(0xFF242630), RoundedCornerShape(10.dp))
-                    .border(1.8.dp, activeTheme.accent, RoundedCornerShape(10.dp)),
+                    .background(Color(0xFF282A36), RoundedCornerShape(10.dp))
+                    .border(1.dp, Color(0xFF45485A), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
