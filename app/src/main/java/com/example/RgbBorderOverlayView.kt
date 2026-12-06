@@ -1,0 +1,269 @@
+package com.example
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.SystemClock
+import android.view.View
+import android.widget.FrameLayout
+import kotlin.math.hypot
+import kotlin.math.pow
+
+class FixedHeightFrameLayout(
+    context: Context,
+    private val targetHeightPx: Int
+) : FrameLayout(context) {
+    init {
+        clipChildren = true
+        clipToPadding = true
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val fixedHeightSpec = MeasureSpec.makeMeasureSpec(targetHeightPx, MeasureSpec.EXACTLY)
+        super.onMeasure(widthMeasureSpec, fixedHeightSpec)
+    }
+}
+
+/**
+ * Draws smooth radial RGB waves strictly along the rounded borders and corners of every key.
+ * Supports sequential Blue -> Red -> Green waves and additive multi-color glow when waves overlap.
+ */
+class RgbBorderOverlayView(
+    context: Context,
+    private val keyViewsProvider: () -> List<View>
+) : View(context) {
+
+    private data class Wave(
+        val cx: Float,
+        val cy: Float,
+        val startTimeMs: Long,
+        val colors: IntArray
+    )
+
+    private val activeWaves = mutableListOf<Wave>()
+    private val density = context.resources.displayMetrics.density
+    private val cornerRadiusPx = 8f * density
+    private val bandWidthPx = 235f * density
+    private val waveDurationMs = 1550f
+    private val ambientCycleMs = 7000L
+
+    private var ambientColors: IntArray = KeyboardThemes.all[0].waveColorsInt
+    private var ambientShader: LinearGradient? = null
+    private var ambientShaderWidth: Float = 0f
+    private val ambientMatrix = Matrix()
+
+    private val ambientBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.0f * density
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.55f * density
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.8f * density
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    }
+    private val pressedBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.8f * density
+    }
+
+    private var pressedKeyRect: RectF? = null
+    private var pressedKeyColor: Int = AndroidColor.CYAN
+    private val tempRect = RectF()
+
+    init {
+        isClickable = false
+        isFocusable = false
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+    }
+
+    fun setAmbientColors(colors: IntArray) {
+        if (colors.isEmpty()) return
+        ambientColors = if (colors.first() == colors.last()) {
+            colors.copyOf()
+        } else {
+            IntArray(colors.size + 1) { idx ->
+                if (idx < colors.size) colors[idx] else colors[0]
+            }
+        }
+        ambientShader = null
+        invalidate()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) {
+            postInvalidateOnAnimation()
+        }
+    }
+
+    fun setPressedKey(view: View?, accentColor: Int) {
+        if (view == null) {
+            pressedKeyRect = null
+        } else {
+            val rect = RectF()
+            if (computeRectRelativeToOverlay(view, rect)) {
+                pressedKeyRect = rect
+                pressedKeyColor = accentColor
+            }
+        }
+        invalidate()
+    }
+
+    fun addWave(cx: Float, cy: Float, colors: IntArray) {
+        activeWaves.add(Wave(cx, cy, SystemClock.uptimeMillis(), colors))
+        if (activeWaves.size > 16) {
+            activeWaves.removeAt(0)
+        }
+        postInvalidateOnAnimation()
+    }
+
+    private fun computeRectRelativeToOverlay(view: View, outRect: RectF): Boolean {
+        if (view.width <= 0 || view.height <= 0) return false
+        var left = 0f
+        var top = 0f
+        var current: View? = view
+        val overlayParent = this.parent as? View ?: return false
+
+        while (current != null && current !== overlayParent) {
+            left += current.left - current.scrollX
+            top += current.top - current.scrollY
+            val p = current.parent
+            current = if (p is View) p else null
+        }
+        if (current !== overlayParent) return false
+
+        val adjLeft = left - this.left
+        val adjTop = top - this.top
+        outRect.set(adjLeft, adjTop, adjLeft + view.width, adjTop + view.height)
+        return true
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val keyViews = keyViewsProvider()
+        if (keyViews.isEmpty()) return
+
+        val keyRects = ArrayList<RectF>(keyViews.size)
+        for (v in keyViews) {
+            if (v.visibility != VISIBLE) continue
+            val r = RectF()
+            if (computeRectRelativeToOverlay(v, r)) {
+                keyRects.add(r)
+            }
+        }
+        if (keyRects.isEmpty()) return
+
+        val now = SystemClock.uptimeMillis()
+        val w = width.toFloat().coerceAtLeast(1f)
+        val h = height.toFloat().coerceAtLeast(1f)
+
+        // 1. Subtle slow ambient drift along key borders
+        val spanW = w * 1.35f
+        if (ambientShader == null || ambientShaderWidth != spanW) {
+            ambientShader = LinearGradient(
+                0f, 0f,
+                spanW, h * 0.35f,
+                ambientColors,
+                null,
+                Shader.TileMode.REPEAT
+            )
+            ambientShaderWidth = spanW
+        }
+        val ambientPhase = (now % ambientCycleMs).toFloat() / ambientCycleMs.toFloat()
+        ambientMatrix.setTranslate(ambientPhase * spanW, 0f)
+        ambientShader?.setLocalMatrix(ambientMatrix)
+
+        ambientBorderPaint.shader = ambientShader
+        ambientBorderPaint.alpha = 52
+        for (rect in keyRects) {
+            tempRect.set(rect)
+            canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, ambientBorderPaint)
+        }
+
+        // 2. Active sequential Blue / Red / Green radial waves combining via ADD blend
+        val maxDist = hypot(w, h) * 1.15f
+        val iterator = activeWaves.iterator()
+        while (iterator.hasNext()) {
+            val wave = iterator.next()
+            val elapsed = (now - wave.startTimeMs).toFloat()
+            if (elapsed >= waveDurationMs) {
+                iterator.remove()
+                continue
+            }
+
+            val progress = (elapsed / waveDurationMs).coerceIn(0f, 1f)
+            val eased = 1f - (1f - progress).pow(1.45f)
+            val frontRadius = eased * maxDist
+            val outerRadius = (frontRadius + bandWidthPx * 0.5f).coerceAtLeast(2f)
+            val innerRadius = (frontRadius - bandWidthPx * 0.65f).coerceAtLeast(0f)
+
+            val alphaFactor = when {
+                progress < 0.25f -> 1f
+                else -> (1f - ((progress - 0.25f) / 0.75f)).coerceIn(0f, 1f)
+            }
+
+            val n = wave.colors.size
+            val shaderColors = IntArray(n + 2)
+            val shaderStops = FloatArray(n + 2)
+
+            val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.90f)
+            val span = (1f - startStop).coerceAtLeast(0.10f)
+
+            shaderColors[0] = AndroidColor.TRANSPARENT
+            shaderStops[0] = startStop
+
+            for (i in 0 until n) {
+                shaderColors[i + 1] = wave.colors[i]
+                val t = (i + 0.5f) / n.toFloat()
+                shaderStops[i + 1] = (startStop + t * span * 0.92f).coerceIn(startStop, 0.99f)
+            }
+
+            shaderColors[n + 1] = AndroidColor.TRANSPARENT
+            shaderStops[n + 1] = 1f
+
+            val shader = RadialGradient(
+                wave.cx,
+                wave.cy,
+                outerRadius,
+                shaderColors,
+                shaderStops,
+                Shader.TileMode.CLAMP
+            )
+
+            glowPaint.shader = shader
+            glowPaint.alpha = (alphaFactor * 55f).toInt().coerceIn(0, 255)
+
+            borderPaint.shader = shader
+            borderPaint.alpha = (alphaFactor * 215f).toInt().coerceIn(0, 255)
+
+            for (rect in keyRects) {
+                tempRect.set(rect)
+                canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, glowPaint)
+                canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+            }
+        }
+
+        pressedKeyRect?.let { r ->
+            pressedBorderPaint.color = pressedKeyColor
+            pressedBorderPaint.alpha = 200
+            canvas.drawRoundRect(r, cornerRadiusPx, cornerRadiusPx, pressedBorderPaint)
+        }
+
+        if (isShown) {
+            postInvalidateOnAnimation()
+        }
+    }
+}
