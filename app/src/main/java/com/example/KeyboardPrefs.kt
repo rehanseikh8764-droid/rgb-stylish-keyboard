@@ -77,30 +77,39 @@ object KeyboardThemes {
             isSequentialCycle = true
         ),
         RgbThemeSpec(
-            name = "Deep Rainbow",
+            name = "Rainbow Wave",
             accentInt = AndroidColor.parseColor("#FF0018"),
             waveColorsInt = deepRainbowInt,
             isSequentialCycle = true
         ),
         RgbThemeSpec(
-            name = "Deep Red",
-            accentInt = AndroidColor.parseColor("#FF0018"),
-            waveColorsInt = sequentialCyclePalettesInt[0]
+            name = "Neon Pink",
+            accentInt = AndroidColor.parseColor("#FF1493"),
+            waveColorsInt = intArrayOf(
+                AndroidColor.parseColor("#B0005A"),
+                AndroidColor.parseColor("#FF1493"),
+                AndroidColor.parseColor("#FF0055")
+            )
         ),
         RgbThemeSpec(
-            name = "Deep Blue",
-            accentInt = AndroidColor.parseColor("#0055FF"),
+            name = "Cyber Blue",
+            accentInt = AndroidColor.parseColor("#0077FF"),
             waveColorsInt = sequentialCyclePalettesInt[1]
         ),
         RgbThemeSpec(
-            name = "Deep Green",
+            name = "Gold",
+            accentInt = AndroidColor.parseColor("#FFD000"),
+            waveColorsInt = sequentialCyclePalettesInt[3]
+        ),
+        RgbThemeSpec(
+            name = "Matrix Green",
             accentInt = AndroidColor.parseColor("#00CC22"),
             waveColorsInt = sequentialCyclePalettesInt[2]
         ),
         RgbThemeSpec(
-            name = "Deep Yellow",
-            accentInt = AndroidColor.parseColor("#FFD000"),
-            waveColorsInt = sequentialCyclePalettesInt[3]
+            name = "Deep Red",
+            accentInt = AndroidColor.parseColor("#FF0018"),
+            waveColorsInt = sequentialCyclePalettesInt[0]
         )
     )
 
@@ -159,6 +168,8 @@ object KeyboardPrefs {
     const val KEY_AUTO_SUGGESTIONS = "auto_suggestions_enabled"
     const val KEY_REFLECT_WAVE = "reflect_wave_enabled"
     const val KEY_BORDER_GLOW_MODE = "border_glow_mode"
+    const val KEY_SOUND_ENABLED = "key_sound_enabled"
+    const val KEY_VIBRATION_ENABLED = "key_vibration_enabled"
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -238,5 +249,57 @@ object KeyboardPrefs {
 
     fun setBorderGlowMode(context: Context, mode: BorderGlowMode) {
         prefs(context).edit().putString(KEY_BORDER_GLOW_MODE, mode.name).apply()
+    }
+
+    fun isKeySoundEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SOUND_ENABLED, true)
+
+    fun setKeySoundEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SOUND_ENABLED, enabled).apply()
+    }
+
+    fun isKeyVibrationEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_VIBRATION_ENABLED, true)
+
+    fun setKeyVibrationEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VIBRATION_ENABLED, enabled).apply()
+    }
+}
+
+object KeyFeedbackHelper {
+    @Suppress("DEPRECATION")
+    fun trigger(context: Context, view: android.view.View?, soundEnabled: Boolean, vibrationEnabled: Boolean) {
+        if (soundEnabled) {
+            try {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                am?.playSoundEffect(android.media.AudioManager.FX_KEY_CLICK, 0.7f)
+            } catch (_: Exception) {
+            }
+        }
+        if (vibrationEnabled) {
+            try {
+                if (view != null) {
+                    view.performHapticFeedback(
+                        android.view.HapticFeedbackConstants.KEYBOARD_TAP,
+                        android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                    )
+                } else {
+                    val vib = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager
+                        vm?.defaultVibrator
+                    } else {
+                        context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                    }
+                    if (vib != null && vib.hasVibrator()) {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            vib.vibrate(android.os.VibrationEffect.createOneShot(18L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                        } else {
+                            vib.vibrate(18L)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 }

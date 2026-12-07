@@ -61,6 +61,8 @@ class RGBKeyboardService : InputMethodService() {
     private var autoSuggestionsEnabled = true
     private var reflectWaveEnabled = true
     private var borderGlowMode = BorderGlowMode.RAINBOW
+    private var keySoundEnabled = true
+    private var keyVibrationEnabled = true
     private var voiceLanguage = "en-IN"
 
     private var isUppercase = false
@@ -154,6 +156,8 @@ class RGBKeyboardService : InputMethodService() {
         autoSuggestionsEnabled = KeyboardPrefs.isAutoSuggestionsEnabled(this)
         reflectWaveEnabled = KeyboardPrefs.isReflectWaveEnabled(this)
         borderGlowMode = KeyboardPrefs.getBorderGlowMode(this)
+        keySoundEnabled = KeyboardPrefs.isKeySoundEnabled(this)
+        keyVibrationEnabled = KeyboardPrefs.isKeyVibrationEnabled(this)
         voiceLanguage = KeyboardPrefs.getVoiceLanguage(this)
     }
 
@@ -1265,6 +1269,30 @@ class RGBKeyboardService : InputMethodService() {
         })
 
         list.addView(createSettingsToggleRow(
+            title = "Key Tap Sound",
+            subtitle = "Play crisp click sound on keyboard & dialer taps",
+            checked = keySoundEnabled,
+            accentColor = theme.accentInt,
+            density = density
+        ) {
+            keySoundEnabled = !keySoundEnabled
+            KeyboardPrefs.setKeySoundEnabled(this, keySoundEnabled)
+            rebuildAllUi()
+        })
+
+        list.addView(createSettingsToggleRow(
+            title = "Key Tap Vibration",
+            subtitle = "Haptic feedback on keyboard & dialer taps",
+            checked = keyVibrationEnabled,
+            accentColor = theme.accentInt,
+            density = density
+        ) {
+            keyVibrationEnabled = !keyVibrationEnabled
+            KeyboardPrefs.setKeyVibrationEnabled(this, keyVibrationEnabled)
+            rebuildAllUi()
+        })
+
+        list.addView(createSettingsToggleRow(
             title = "Voice Mic Language",
             subtitle = if (voiceLanguage == "hi-IN") "Currently: Hindi (hi-IN)" else "Currently: English / Hinglish (en-IN)",
             checked = voiceLanguage == "hi-IN",
@@ -1708,6 +1736,7 @@ class RGBKeyboardService : InputMethodService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     showKeyPopup(v, k)
+                    KeyFeedbackHelper.trigger(this, v, keySoundEnabled, keyVibrationEnabled)
                     val tapAccent = triggerSequentialRgbWave(v)
                     rgbBorderOverlay?.setPressedKey(v, tapAccent)
                 }
@@ -1789,6 +1818,7 @@ class RGBKeyboardService : InputMethodService() {
                     spaceStepX = event.x
                     spaceStepY = event.y
                     isSpaceDraggingCursor = false
+                    KeyFeedbackHelper.trigger(this, v, keySoundEnabled, keyVibrationEnabled)
                     if (enableRgbBorder) {
                         val tapAccent = triggerSequentialRgbWave(v)
                         rgbBorderOverlay?.setPressedKey(v, tapAccent)
@@ -1873,6 +1903,7 @@ class RGBKeyboardService : InputMethodService() {
         keyLayout.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    KeyFeedbackHelper.trigger(this, v, keySoundEnabled, keyVibrationEnabled)
                     val tapAccent = triggerSequentialRgbWave(v)
                     rgbBorderOverlay?.setPressedKey(v, tapAccent)
                     handleBackspace()

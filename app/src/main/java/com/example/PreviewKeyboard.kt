@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -100,6 +101,10 @@ fun InteractiveRgbKeyboardPreview(
     onToggleReflectWave: (Boolean) -> Unit,
     borderGlowMode: BorderGlowMode,
     onSelectBorderGlowMode: (BorderGlowMode) -> Unit,
+    keySoundEnabled: Boolean,
+    onToggleKeySound: (Boolean) -> Unit,
+    keyVibrationEnabled: Boolean,
+    onToggleKeyVibration: (Boolean) -> Unit,
     voiceLanguage: String,
     onToggleVoiceLanguage: () -> Unit,
     isListeningVoice: Boolean,
@@ -118,6 +123,7 @@ fun InteractiveRgbKeyboardPreview(
     currentText: String
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val density = LocalDensity.current
     val activeTheme = KeyboardThemes.all.getOrElse(currentThemeIndex) { KeyboardThemes.all[0] }
 
@@ -195,6 +201,9 @@ fun InteractiveRgbKeyboardPreview(
     }
 
     fun spawnSequentialWave(center: Offset): Color {
+        if (!isGlideDragging) {
+            KeyFeedbackHelper.trigger(context, view, keySoundEnabled, keyVibrationEnabled)
+        }
         val nowMs = SystemClock.uptimeMillis()
         val isRapidMultiTap = (nowMs - lastTapTimeMs) < 380L
         lastTapTimeMs = nowMs
@@ -702,6 +711,20 @@ fun InteractiveRgbKeyboardPreview(
                         ) { onToggleKeyPopup(!keyPopupEnabled) }
 
                         PreviewSettingRow(
+                            title = "Key Tap Sound",
+                            subtitle = "Play click sound on keyboard & dialer taps",
+                            checked = keySoundEnabled,
+                            accentColor = activeTheme.accentColor
+                        ) { onToggleKeySound(!keySoundEnabled) }
+
+                        PreviewSettingRow(
+                            title = "Key Tap Vibration",
+                            subtitle = "Haptic feedback on keyboard & dialer taps",
+                            checked = keyVibrationEnabled,
+                            accentColor = activeTheme.accentColor
+                        ) { onToggleKeyVibration(!keyVibrationEnabled) }
+
+                        PreviewSettingRow(
                             title = "Voice Mic Language",
                             subtitle = if (voiceLanguage == "hi-IN") "Hindi (hi-IN)" else "English / Hinglish (en-IN)",
                             checked = voiceLanguage == "hi-IN",
@@ -1155,7 +1178,9 @@ fun InteractiveRgbKeyboardPreview(
                             registerBounds = false,
                             keyboardCoordsProvider = { keyboardCoords },
                             onBoundsChanged = { _, _ -> },
-                            onPressDown = { /* No RGB border/wave on emoji */ },
+                            onPressDown = {
+                                KeyFeedbackHelper.trigger(context, view, keySoundEnabled, keyVibrationEnabled)
+                            },
                             onPressRelease = { committed ->
                                 if (committed) panelMode = PreviewPanelMode.EMOJI
                             }
