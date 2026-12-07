@@ -20,7 +20,7 @@ import kotlin.math.pow
 
 class FixedHeightFrameLayout(
     context: Context,
-    private val targetHeightPx: Int
+    var targetHeightPx: Int
 ) : FrameLayout(context) {
 
     var glideInterceptHandler: ((MotionEvent) -> Boolean)? = null
@@ -78,7 +78,7 @@ class RgbBorderOverlayView(
     private var trailAccentColor: Int = AndroidColor.parseColor("#FF0018")
 
     private val density = context.resources.displayMetrics.density
-    private val cornerRadiusPx = 8f * density
+    private val cornerRadiusPx = 6.5f * density
     private val bandWidthPx = 225f * density
     private val waveDurationMs = 2850f
     private val ambientCycleMs = 12000L

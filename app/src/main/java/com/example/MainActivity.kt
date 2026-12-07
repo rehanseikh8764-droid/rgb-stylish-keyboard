@@ -1,18 +1,32 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Bundle
-import android.os.SystemClock
+import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,665 +35,1327 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.theme.MyApplicationTheme
-import kotlin.math.hypot
-import kotlin.math.pow
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val requestMicOnStart = intent?.getBooleanExtra("request_mic_permission", false) == true
         setContent {
             MyApplicationTheme(darkTheme = true) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFF0B0B0F)
+                    color = Color(0xFF0E0F14)
                 ) {
-                    RgbPhoneDialerScreen()
+                    KeyboardMainScreen(requestMicOnStart = requestMicOnStart)
                 }
             }
         }
     }
 }
 
-private data class DialerKeySpec(
-    val digit: String,
-    val letters: String
-)
-
-private data class ActiveDialerWave(
-    val id: Long,
-    val center: Offset,
-    val startTimeNanos: Long,
-    val colors: List<Color>,
-    val accentColor: Color
-)
-
 @Composable
-fun RgbPhoneDialerScreen() {
+fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
     val context = LocalContext.current
-    val view = LocalView.current
-    val density = LocalDensity.current
+    val activity = context as? Activity
+    val lifecycleOwner = LocalLifecycleOwner.current
 
+    var testTextValue by remember { mutableStateOf(TextFieldValue("")) }
+    var selectedSettingsCategory by remember { mutableStateOf(SettingsCategory.GENERAL) }
+
+    var typingMode by remember { mutableStateOf(KeyboardPrefs.getTypingMode(context)) }
     var currentThemeIndex by remember { mutableStateOf(KeyboardPrefs.getThemeIndex(context)) }
+    var currentFontStyle by remember { mutableStateOf(KeyboardPrefs.getFontStyle(context)) }
+    var glideTypingEnabled by remember { mutableStateOf(KeyboardPrefs.isGlideTypingEnabled(context)) }
+    var autoSuggestionsEnabled by remember { mutableStateOf(KeyboardPrefs.isAutoSuggestionsEnabled(context)) }
+    var autoConvertOnSpace by remember { mutableStateOf(KeyboardPrefs.isAutoConvert(context)) }
+    var keyPopupEnabled by remember { mutableStateOf(KeyboardPrefs.isPopupEnabled(context)) }
     var reflectWaveEnabled by remember { mutableStateOf(KeyboardPrefs.isReflectWaveEnabled(context)) }
     var borderGlowMode by remember { mutableStateOf(KeyboardPrefs.getBorderGlowMode(context)) }
     var keySoundEnabled by remember { mutableStateOf(KeyboardPrefs.isKeySoundEnabled(context)) }
     var keyVibrationEnabled by remember { mutableStateOf(KeyboardPrefs.isKeyVibrationEnabled(context)) }
+    var voiceLanguage by remember { mutableStateOf(KeyboardPrefs.getVoiceLanguage(context)) }
+    var numberRowEnabled by remember { mutableStateOf(KeyboardPrefs.isNumberRowEnabled(context)) }
+    var keyboardSize by remember { mutableStateOf(KeyboardPrefs.getKeyboardSize(context)) }
+    var oneHandedMode by remember { mutableStateOf(KeyboardPrefs.getOneHandedMode(context)) }
+
+    var recentScreenshotUri by remember { mutableStateOf(KeyboardPrefs.getRecentScreenshotUri(context)) }
+    val uploadedScreenshots = remember { mutableStateListOf<Pair<String, Bitmap?>>() }
+    var uploadStatusBadge by remember { mutableStateOf<String?>(null) }
+
+    var currentWordRaw by remember { mutableStateOf("") }
+    val clauseRawWords = remember { mutableStateListOf<String>() }
+    var lastCommittedClauseEnglish by remember { mutableStateOf("") }
+    var lastCommittedGlideWord by remember { mutableStateOf("") }
+    var previousCommittedWord by remember { mutableStateOf("") }
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var isListeningVoice by remember { mutableStateOf(false) }
+    var voiceStatusText by remember { mutableStateOf<String?>(null) }
+    var activeRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
 
     val activeTheme = KeyboardThemes.all.getOrElse(currentThemeIndex) { KeyboardThemes.all[0] }
+    val gradientBrush = Brush.linearGradient(
+        colors = listOf(Color(0xFF0055FF), Color(0xFFFF0018), Color(0xFF00CC22), Color(0xFFFFD000))
+    )
 
-    var dialNumber by remember { mutableStateOf("") }
-    var callStatusMessage by remember { mutableStateOf<String?>(null) }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val cachedUri = ScreenshotClipboardHelper.cachePickedImageAsScreenshot(context, uri, "Screenshot")
+            if (cachedUri != null) {
+                recentScreenshotUri = cachedUri.toString()
+                uploadStatusBadge = "Screenshot ready on top bar"
+            }
+        }
+    }
 
-    val keyRects = remember { mutableStateMapOf<String, Rect>() }
-    var padRootCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
-    val waves = remember { mutableStateListOf<ActiveDialerWave>() }
-    var frameTimeNanos by remember { mutableStateOf(0L) }
-    var nextWaveId by remember { mutableStateOf(0L) }
-    var tapColorCounter by remember { mutableStateOf(0) }
-    var lastTapTimeMs by remember { mutableStateOf(0L) }
-    var pressedKeyRect by remember { mutableStateOf<Rect?>(null) }
-    var pressedAccentColor by remember { mutableStateOf(activeTheme.accentColor) }
+    // Sync primary clip when returning to app or when clipboard changes
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ScreenshotClipboardHelper.syncPrimaryClip(context)
+                recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
 
-    val waveDurationNanos = 2_850_000_000L
-    val ambientCycleNanos = 12_000_000_000L
-    val bandWidthPx = with(density) { 225.dp.toPx() }
-    val cornerRadiusPx = with(density) { 12.dp.toPx() }
-    val borderStrokePx = with(density) { 0.90.dp.toPx() }
-    val ambientBorderStrokePx = with(density) { 0.85.dp.toPx() }
-    val glowStrokePx = with(density) { 1.65.dp.toPx() }
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+            ScreenshotClipboardHelper.syncPrimaryClip(context)
+            recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+        }
+        try {
+            cm?.addPrimaryClipChangedListener(clipListener)
+        } catch (_: Exception) {
+        }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos { now ->
-                frameTimeNanos = now
-                if (waves.isNotEmpty()) {
-                    waves.removeAll { now - it.startTimeNanos >= waveDurationNanos }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            try {
+                cm?.removePrimaryClipChangedListener(clipListener)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun refreshSuggestions(word: String) {
+        suggestions = HinglishTranslator.suggestionsForTyping(
+            currentWordRaw = word,
+            clauseWords = clauseRawWords,
+            typingMode = typingMode,
+            autoSuggestionsEnabled = autoSuggestionsEnabled,
+            previousCommittedWord = previousCommittedWord
+        )
+    }
+
+    fun insertAtCursor(txt: String) {
+        val t = testTextValue.text
+        val start = testTextValue.selection.min.coerceIn(0, t.length)
+        val end = testTextValue.selection.max.coerceIn(start, t.length)
+        val nextText = t.substring(0, start) + txt + t.substring(end)
+        testTextValue = TextFieldValue(
+            text = nextText,
+            selection = TextRange(start + txt.length)
+        )
+    }
+
+    fun replaceBeforeCursor(expectedSuffix: String, replacement: String) {
+        val t = testTextValue.text
+        val cursor = testTextValue.selection.start.coerceIn(0, t.length)
+        if (expectedSuffix.isNotEmpty() && cursor >= expectedSuffix.length && t.substring(cursor - expectedSuffix.length, cursor) == expectedSuffix) {
+            val prefixStart = cursor - expectedSuffix.length
+            val nextText = t.substring(0, prefixStart) + replacement + t.substring(cursor)
+            testTextValue = TextFieldValue(
+                text = nextText,
+                selection = TextRange(prefixStart + replacement.length)
+            )
+        } else {
+            insertAtCursor(replacement)
+        }
+    }
+
+    fun deleteBeforeCursor(count: Int) {
+        val t = testTextValue.text
+        val start = testTextValue.selection.min.coerceIn(0, t.length)
+        val end = testTextValue.selection.max.coerceIn(start, t.length)
+        if (end > start) {
+            val nextText = t.removeRange(start, end)
+            testTextValue = TextFieldValue(text = nextText, selection = TextRange(start))
+        } else if (start > 0) {
+            val removeStart = (start - count).coerceAtLeast(0)
+            val nextText = t.removeRange(removeStart, start)
+            testTextValue = TextFieldValue(text = nextText, selection = TextRange(removeStart))
+        }
+    }
+
+    fun moveCursorBySteps(dxSteps: Int, dySteps: Int) {
+        val t = testTextValue.text
+        if (t.isEmpty()) return
+        currentWordRaw = ""
+        lastCommittedGlideWord = ""
+        clauseRawWords.clear()
+        lastCommittedClauseEnglish = ""
+
+        var pos = (testTextValue.selection.start + dxSteps).coerceIn(0, t.length)
+        if (dySteps != 0) {
+            val lines = t.split('\n')
+            var lineIdx = 0
+            var offsetInLine = pos
+            var running = 0
+            for (idx in lines.indices) {
+                val len = lines[idx].length
+                if (pos <= running + len) {
+                    lineIdx = idx
+                    offsetInLine = pos - running
+                    break
                 }
+                running += len + 1
             }
-        }
-    }
-
-    LaunchedEffect(callStatusMessage) {
-        if (callStatusMessage != null) {
-            kotlinx.coroutines.delay(2500)
-            callStatusMessage = null
-        }
-    }
-
-    fun spawnDialerWave(center: Offset) {
-        val nowMs = SystemClock.uptimeMillis()
-        val isRapidMultiTap = (nowMs - lastTapTimeMs) < 380L
-        lastTapTimeMs = nowMs
-
-        val idx = tapColorCounter++
-        val colors = KeyboardThemes.nextTapWaveColorsInt(currentThemeIndex, idx, isRapidMultiTap).map { Color(it) }
-        val accent = Color(KeyboardThemes.nextTapAccentInt(currentThemeIndex, idx))
-        pressedAccentColor = accent
-        if (reflectWaveEnabled) {
-            val now = System.nanoTime()
-            frameTimeNanos = now
-            waves.add(ActiveDialerWave(nextWaveId++, center, now, colors, accent))
-            if (waves.size > 16) {
-                waves.removeAt(0)
+            val targetLine = (lineIdx + dySteps).coerceIn(0, lines.lastIndex)
+            var targetStart = 0
+            for (idx in 0 until targetLine) {
+                targetStart += lines[idx].length + 1
             }
+            pos = (targetStart + offsetInLine.coerceAtMost(lines[targetLine].length)).coerceIn(0, t.length)
         }
+        testTextValue = testTextValue.copy(selection = TextRange(pos))
     }
 
-    fun placeRealCall(number: String) {
-        val trimmed = number.trim()
-        if (trimmed.isEmpty()) {
-            callStatusMessage = "Enter a phone number first"
+    fun startSpeechRecognition() {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            voiceStatusText = "Speech recognizer unavailable"
             return
         }
         try {
-            val callIntent = Intent(Intent.ACTION_CALL).apply {
-                data = Uri.fromParts("tel", trimmed, null)
+            activeRecognizer?.destroy()
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            activeRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    isListeningVoice = true; voiceStatusText = null
+                }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { isListeningVoice = false }
+                override fun onError(error: Int) {
+                    isListeningVoice = false
+                    voiceStatusText = "Tap Mic again (code $error)"
+                }
+                override fun onResults(results: Bundle?) {
+                    isListeningVoice = false
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+                    if (!spoken.isNullOrEmpty()) {
+                        val output = when (typingMode) {
+                            TypingMode.ENGLISH -> UnicodeFontUtil.convert(spoken, currentFontStyle)
+                            TypingMode.HINGLISH_TO_HINDI -> spoken
+                            TypingMode.HINGLISH_TO_ENGLISH -> HinglishTranslator.translateHinglishToEnglish(spoken).primaryTranslation
+                        }
+                        insertAtCursor("$output ")
+                        previousCommittedWord = spoken.substringAfterLast(' ')
+                        currentWordRaw = ""
+                        clauseRawWords.clear()
+                        lastCommittedClauseEnglish = ""
+                        lastCommittedGlideWord = ""
+                        refreshSuggestions("")
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (typingMode == TypingMode.HINGLISH_TO_HINDI) "hi-IN" else voiceLanguage)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
-            context.startActivity(callIntent)
-        } catch (se: SecurityException) {
-            callStatusMessage = "Call permission required"
-        } catch (e: Exception) {
-            callStatusMessage = "Cannot place call on this device"
+            isListeningVoice = true
+            voiceStatusText = null
+            recognizer.startListening(intent)
+        } catch (_: Exception) {
+            isListeningVoice = false
+            voiceStatusText = "Mic unavailable"
         }
     }
 
-    val callPermissionLauncher = rememberLauncherForActivityResult(
+    val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            placeRealCall(dialNumber)
-        } else {
-            callStatusMessage = "CALL_PHONE permission denied"
+        hasMicPermission = granted
+        if (granted) startSpeechRecognition() else voiceStatusText = "Mic permission denied"
+    }
+
+    LaunchedEffect(requestMicOnStart) {
+        if (requestMicOnStart && !hasMicPermission) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
-    val dialRows = remember {
-        listOf(
-            listOf(DialerKeySpec("1", ""), DialerKeySpec("2", "ABC"), DialerKeySpec("3", "DEF")),
-            listOf(DialerKeySpec("4", "GHI"), DialerKeySpec("5", "JKL"), DialerKeySpec("6", "MNO")),
-            listOf(DialerKeySpec("7", "PQRS"), DialerKeySpec("8", "TUV"), DialerKeySpec("9", "WXYZ")),
-            listOf(DialerKeySpec("*", ""), DialerKeySpec("0", "+"), DialerKeySpec("#", ""))
-        )
+    DisposableEffect(isListeningVoice, activity) {
+        val win = activity?.window
+        if (isListeningVoice) {
+            win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try { activeRecognizer?.destroy() } catch (_: Exception) {}
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
-            .background(Color(0xFF0B0B0F))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top RGB Theme & Setting Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(activeTheme.accentColor)
-                )
-                Text(
-                    text = "RGB Phone Dialer",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
-
-            // Quick wave toggle
-            Box(
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (reflectWaveEnabled) Color(0xFF152A1E) else Color(0xFF1A1B22))
-                    .border(0.7.dp, if (reflectWaveEnabled) Color(0xFF00FF66) else Color(0xFF282A36), RoundedCornerShape(8.dp))
-                    .clickable {
-                        KeyFeedbackHelper.trigger(context, view, keySoundEnabled, keyVibrationEnabled)
-                        reflectWaveEnabled = !reflectWaveEnabled
-                        KeyboardPrefs.setReflectWaveEnabled(context, reflectWaveEnabled)
-                    }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = if (reflectWaveEnabled) "RGB Wave: ON" else "RGB Wave: OFF",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (reflectWaveEnabled) Color(0xFF00FF66) else Color(0xFF8A8E9E)
-                )
-            }
-        }
-
-        // RGB Theme Selector horizontal strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            for (i in KeyboardThemes.all.indices) {
-                val th = KeyboardThemes.all[i]
-                val selected = i == currentThemeIndex
+                // Header Card
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) th.accentColor else Color(0xFF15161D))
-                        .border(
-                            0.8.dp,
-                            if (selected) th.accentColor else Color(0xFF242633),
-                            RoundedCornerShape(8.dp)
-                        )
-                        .clickable {
-                            KeyFeedbackHelper.trigger(context, view, keySoundEnabled, keyVibrationEnabled)
-                            currentThemeIndex = i
-                            KeyboardPrefs.setThemeIndex(context, i)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .border(1.dp, gradientBrush, RoundedCornerShape(14.dp))
+                        .background(Color(0xFF161720), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    Text(
-                        text = th.name,
-                        fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected && th.accentColor == Color(0xFFFFD000)) Color.Black else Color.White,
-                        maxLines = 1
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.rgb_keyboard_icon_1796578421701),
+                            contentDescription = "RGB Keyboard App Icon",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "RGB Neon Font Keyboard",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "24 Stylish Fonts • All Symbols • Glide Swipe • Hinglish",
+                                fontSize = 11.sp,
+                                color = Color(0xFF9EA2B0),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-            }
-        }
 
-        Spacer(modifier = Modifier.weight(0.08f))
-
-        // Digital Number Display + Backspace Button (Compact & Styled)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(84.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF12131A))
-                .border(1.dp, activeTheme.accentColor.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterStart
+                // Setup & Mic Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (dialNumber.isEmpty()) {
-                        Text(
-                            text = "Enter phone number",
-                            fontSize = 20.sp,
-                            color = Color(0xFF6E7280),
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1
+                    Button(
+                        onClick = { context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("enable_keyboard_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28152B)),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFFFF2A6D), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("1. Enable", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+                    }
+
+                    Button(
+                        onClick = {
+                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                            imm.showInputMethodPicker()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("select_keyboard_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF142438)),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("2. Select", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+                    }
+
+                    Button(
+                        onClick = {
+                            if (hasMicPermission) {
+                                if (isListeningVoice) {
+                                    activeRecognizer?.stopListening()
+                                    isListeningVoice = false
+                                } else {
+                                    startSpeechRecognition()
+                                }
+                            } else {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .height(48.dp)
+                            .testTag("mic_permission_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (hasMicPermission) Color(0xFF132D24) else Color(0xFF2A1F14)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Mic,
+                            contentDescription = "Voice Typing",
+                            tint = if (hasMicPermission) Color(0xFF00FF66) else Color(0xFFFFB300),
+                            modifier = Modifier.size(16.dp)
                         )
-                    } else {
-                        val numberFontSize = when {
-                            dialNumber.length > 14 -> 21.sp
-                            dialNumber.length > 10 -> 25.sp
-                            else -> 32.sp
-                        }
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = dialNumber,
-                            fontSize = numberFontSize,
+                            if (hasMicPermission) "Mic OK" else "Allow Mic",
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("dialer_number_display")
+                            maxLines = 1
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = {
-                        KeyFeedbackHelper.trigger(context, view, keySoundEnabled, keyVibrationEnabled)
-                        if (dialNumber.isNotEmpty()) {
-                            dialNumber = dialNumber.dropLast(1)
-                        }
-                    },
+                // Categorized Professional Keyboard Settings Card
+                Column(
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("dialer_backspace_button")
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF15161F))
+                        .border(0.8.dp, Color(0xFF262938), RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Backspace,
-                        contentDescription = "Backspace",
-                        tint = if (dialNumber.isNotEmpty()) activeTheme.accentColor else Color(0xFF5A5E6E),
-                        modifier = Modifier.size(22.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Keyboard, contentDescription = null, tint = activeTheme.accentColor, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Keyboard Settings",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        Text(
+                            text = selectedSettingsCategory.title,
+                            fontSize = 10.5.sp,
+                            color = Color(0xFF8E93A6)
+                        )
+                    }
+
+                    // Clean 4-Tab Category Strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        for (cat in SettingsCategory.entries) {
+                            val selected = cat == selectedSettingsCategory
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) activeTheme.accentColor else Color(0xFF1D1F2C))
+                                    .border(
+                                        0.8.dp,
+                                        if (selected) activeTheme.accentColor else Color(0xFF2C3042),
+                                        RoundedCornerShape(9.dp)
+                                    )
+                                    .clickable { selectedSettingsCategory = cat }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = cat.shortLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected && activeTheme.accentColor == Color(0xFFFFD000)) Color.Black else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = Color(0xFF242736), thickness = 0.7.dp)
+
+                    when (selectedSettingsCategory) {
+                        SettingsCategory.GENERAL -> {
+                            Text("Typing Mode", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                for (mode in TypingMode.entries) {
+                                    val selected = mode == typingMode
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (selected) Color(0xFF1F2738) else Color(0xFF1A1B24))
+                                            .border(
+                                                if (selected) 1.2.dp else 0.7.dp,
+                                                if (selected) activeTheme.accentColor else Color(0xFF2C2F3E),
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable {
+                                                typingMode = mode
+                                                KeyboardPrefs.setTypingMode(context, mode)
+                                                currentWordRaw = ""
+                                                clauseRawWords.clear()
+                                                lastCommittedClauseEnglish = ""
+                                                lastCommittedGlideWord = ""
+                                                suggestions = emptyList()
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = mode.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) activeTheme.accentColor else Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = mode.subtitle,
+                                            fontSize = 8.5.sp,
+                                            color = Color(0xFF8E93A6),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            AppSettingSwitchRow(
+                                title = "Auto-Convert Hinglish on Space",
+                                subtitle = "Instant hinglish → हिंदी / English conversion",
+                                checked = autoConvertOnSpace,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                autoConvertOnSpace = it
+                                KeyboardPrefs.setAutoConvert(context, it)
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF1A1B24))
+                                    .clickable {
+                                        voiceLanguage = if (voiceLanguage == "hi-IN") "en-IN" else "hi-IN"
+                                        KeyboardPrefs.setVoiceLanguage(context, voiceLanguage)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text("Voice Typing Language", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    Text("Tap to switch English (India) / Hindi", fontSize = 10.sp, color = Color(0xFF8E93A6))
+                                }
+                                Text(
+                                    text = if (voiceLanguage == "hi-IN") "हिन्दी (hi-IN)" else "English (en-IN)",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = activeTheme.accentColor
+                                )
+                            }
+                        }
+
+                        SettingsCategory.TYPING -> {
+                            AppSettingSwitchRow(
+                                title = "Glide Typing (Swipe)",
+                                subtitle = "Accurate start-to-end swipe across keys",
+                                checked = glideTypingEnabled,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                glideTypingEnabled = it
+                                KeyboardPrefs.setGlideTypingEnabled(context, it)
+                            }
+
+                            AppSettingSwitchRow(
+                                title = "3-Slot Auto-Suggestions",
+                                subtitle = "Live Hinglish/English predictions on top bar",
+                                checked = autoSuggestionsEnabled,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                autoSuggestionsEnabled = it
+                                KeyboardPrefs.setAutoSuggestionsEnabled(context, it)
+                            }
+
+                            AppSettingSwitchRow(
+                                title = "Key Press Popup Preview",
+                                subtitle = "Floating letter badge above pressed keys",
+                                checked = keyPopupEnabled,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                keyPopupEnabled = it
+                                KeyboardPrefs.setPopupEnabled(context, it)
+                            }
+
+                            AppSettingSwitchRow(
+                                title = "Key Tap Sound",
+                                subtitle = "Play click sound on keyboard taps",
+                                checked = keySoundEnabled,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                keySoundEnabled = it
+                                KeyboardPrefs.setKeySoundEnabled(context, it)
+                            }
+
+                            AppSettingSwitchRow(
+                                title = "Key Tap Vibration",
+                                subtitle = "Haptic feedback on keyboard taps",
+                                checked = keyVibrationEnabled,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                keyVibrationEnabled = it
+                                KeyboardPrefs.setKeyVibrationEnabled(context, it)
+                            }
+                        }
+
+                        SettingsCategory.RGB_GLOW -> {
+                            AppSettingSwitchRow(
+                                title = "Tap Reflect Wave",
+                                subtitle = "Deep Red → Blue → Green → Yellow wave across key borders",
+                                checked = reflectWaveEnabled,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                reflectWaveEnabled = it
+                                KeyboardPrefs.setReflectWaveEnabled(context, it)
+                            }
+
+                            Text("RGB Theme Palette", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                for (i in KeyboardThemes.all.indices) {
+                                    val th = KeyboardThemes.all[i]
+                                    val selected = i == currentThemeIndex
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) th.accentColor else Color(0xFF1A1B24))
+                                            .border(0.8.dp, if (selected) th.accentColor else Color(0xFF2C2F3E), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                currentThemeIndex = i
+                                                KeyboardPrefs.setThemeIndex(context, i)
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            th.name,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (selected && th.accentColor == Color(0xFFFFD000)) Color.Black else Color.White
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text("Key Border Always-On Color", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                for (mode in BorderGlowMode.entries) {
+                                    val selected = mode == borderGlowMode
+                                    val chipColor = Color(mode.previewHex)
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) chipColor else Color(0xFF1A1B24))
+                                            .border(0.8.dp, if (selected) chipColor else Color(0xFF2C2F3E), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                borderGlowMode = mode
+                                                KeyboardPrefs.setBorderGlowMode(context, mode)
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            mode.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (selected && mode == BorderGlowMode.DEEP_YELLOW) Color.Black else Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsCategory.LAYOUT -> {
+                            AppSettingSwitchRow(
+                                title = "Dedicated Number Row (1–0)",
+                                subtitle = "Always show top 1–0 row above letters",
+                                checked = numberRowEnabled,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                numberRowEnabled = it
+                                KeyboardPrefs.setNumberRowEnabled(context, it)
+                            }
+
+                            Text("Keyboard Size", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                for (sz in KeyboardSize.entries) {
+                                    val selected = sz == keyboardSize
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) activeTheme.accentColor else Color(0xFF1A1B24))
+                                            .border(0.8.dp, if (selected) activeTheme.accentColor else Color(0xFF2C2F3E), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                keyboardSize = sz
+                                                KeyboardPrefs.setKeyboardSize(context, sz)
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            sz.label,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected && activeTheme.accentColor == Color(0xFFFFD000)) Color.Black else Color.White
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text("One-Handed Mode", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                for (oh in OneHandedMode.entries) {
+                                    val selected = oh == oneHandedMode
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) activeTheme.accentColor else Color(0xFF1A1B24))
+                                            .border(0.8.dp, if (selected) activeTheme.accentColor else Color(0xFF2C2F3E), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                oneHandedMode = oh
+                                                KeyboardPrefs.setOneHandedMode(context, oh)
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            oh.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected && activeTheme.accentColor == Color(0xFFFFD000)) Color.Black else Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Test Typing & Screenshot Upload Area
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF13141C))
+                        .border(0.8.dp, Color(0xFF2B2D3A), RoundedCornerShape(14.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = uploadStatusBadge ?: "Test Area",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (uploadStatusBadge != null) activeTheme.accentColor else Color(0xFFB5BAC9),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF1D2030))
+                                .border(0.7.dp, Color(0xFF32374E), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Pick Screenshot", tint = Color(0xFF00E5FF), modifier = Modifier.size(14.dp))
+                            Text("Pick Image", fontSize = 10.5.sp, color = Color.White)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF1D2030))
+                                .border(0.7.dp, activeTheme.accentColor.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val sampleBmp = createSampleScreenshotBitmap(activeTheme.accentInt)
+                                    val saved = ScreenshotClipboardHelper.saveBitmapAsScreenshot(context, sampleBmp, "Screenshot")
+                                    sampleBmp.recycle()
+                                    if (saved != null) {
+                                        recentScreenshotUri = saved.toString()
+                                        uploadStatusBadge = "Screenshot captured — tap top bar pill"
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = "Test Screenshot", tint = activeTheme.accentColor, modifier = Modifier.size(14.dp))
+                            Text("Test Shot", fontSize = 10.5.sp, color = Color.White)
+                        }
+                        if (testTextValue.text.isNotEmpty() || uploadedScreenshots.isNotEmpty()) {
+                            Text(
+                                text = "Clear",
+                                fontSize = 10.5.sp,
+                                color = Color(0xFFFF5252),
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clickable {
+                                        testTextValue = TextFieldValue("")
+                                        uploadedScreenshots.clear()
+                                        uploadStatusBadge = null
+                                        currentWordRaw = ""
+                                        clauseRawWords.clear()
+                                        lastCommittedClauseEnglish = ""
+                                        lastCommittedGlideWord = ""
+                                        previousCommittedWord = ""
+                                        suggestions = emptyList()
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    if (uploadedScreenshots.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            uploadedScreenshots.forEachIndexed { idx, (_, bmp) ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(68.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .border(1.dp, activeTheme.accentColor, RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF1A1D28))
+                                ) {
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = "Uploaded Screenshot",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(3.dp)
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xAA000000))
+                                            .clickable { uploadedScreenshots.removeAt(idx) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color.White, modifier = Modifier.size(11.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = testTextValue,
+                        onValueChange = { testTextValue = it },
+                        placeholder = {
+                            Text(
+                                "Type or swipe here (e.g. A-F-T-A-B, Bha) to test RGB Keyboard...",
+                                color = Color(0xFF6E7280),
+                                fontSize = 12.sp
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 72.dp, max = 112.dp)
+                            .testTag("test_typing_input"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = activeTheme.accentColor,
+                            unfocusedBorderColor = Color(0xFF262938),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedContainerColor = Color(0xFF0E1017),
+                            unfocusedContainerColor = Color(0xFF0E1017)
+                        )
                     )
                 }
             }
-        }
 
-        if (callStatusMessage != null) {
-            Text(
-                text = callStatusMessage ?: "",
-                fontSize = 12.sp,
-                color = activeTheme.accentColor,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-        } else {
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-
-        Spacer(modifier = Modifier.weight(0.1f))
-
-        // Real Phone Dialer Sized Pad Grid (Compact, Fixed Row Height like real phone apps)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 380.dp)
-                .wrapContentHeight()
-                .onGloballyPositioned { padRootCoords = it }
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                for (row in dialRows) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(66.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        for (spec in row) {
-                            DialerRgbKeyCap(
-                                spec = spec,
-                                rootCoordsProvider = { padRootCoords },
-                                onBoundsChanged = { id, rect -> keyRects[id] = rect },
-                                onTapDown = { rect ->
-                                    KeyFeedbackHelper.trigger(context, view, keySoundEnabled, keyVibrationEnabled)
-                                    pressedKeyRect = rect
-                                    spawnDialerWave(rect.center)
-                                },
-                                onTapRelease = { committed ->
-                                    pressedKeyRect = null
-                                    if (committed && dialNumber.length < 22) {
-                                        dialNumber += spec.digit
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Live RGB Border & Ripple Wave Canvas Overlay matching RGBKeyboard
-            Canvas(
-                modifier = Modifier
-                    .matchParentSize()
-                    .zIndex(5f)
-            ) {
-                val now = frameTimeNanos
-                val maxDist = hypot(size.width, size.height) * 1.15f
-                val activeRects = keyRects.values.toList()
-
-                if (activeRects.isNotEmpty() && size.width > 0f) {
-                    val effectiveColors = when {
-                        borderGlowMode == BorderGlowMode.RAINBOW -> activeTheme.waveColors
-                        borderGlowMode != BorderGlowMode.OFF ->
-                            KeyboardThemes.borderColorsForMode(borderGlowMode).map { Color(it) }
-                        else -> activeTheme.waveColors
-                    }
-
-                    if (borderGlowMode != BorderGlowMode.OFF || activeTheme.isSequentialCycle) {
-                        if ((borderGlowMode == BorderGlowMode.RAINBOW || activeTheme.isSequentialCycle) &&
-                            borderGlowMode != BorderGlowMode.DEEP_RED &&
-                            borderGlowMode != BorderGlowMode.DEEP_BLUE &&
-                            borderGlowMode != BorderGlowMode.DEEP_GREEN &&
-                            borderGlowMode != BorderGlowMode.DEEP_YELLOW &&
-                            effectiveColors.size > 1
-                        ) {
-                            val spanW = size.width * 1.35f
-                            val phase = (now % ambientCycleNanos).toFloat() / ambientCycleNanos.toFloat()
-                            val shiftX = phase * spanW
-                            val loopColors = effectiveColors + effectiveColors.first()
-                            val ambientBrush = Brush.linearGradient(
-                                colors = loopColors,
-                                start = Offset(shiftX, 0f),
-                                end = Offset(shiftX + spanW, size.height * 0.35f),
-                                tileMode = TileMode.Repeated
-                            )
-                            for (r in activeRects) {
-                                drawRoundRect(
-                                    brush = ambientBrush,
-                                    topLeft = r.topLeft,
-                                    size = Size(r.width, r.height),
-                                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                                    alpha = if (borderGlowMode == BorderGlowMode.OFF) 0.35f else 0.78f,
-                                    style = Stroke(width = ambientBorderStrokePx)
-                                )
-                            }
-                        } else if (effectiveColors.isNotEmpty()) {
-                            val solidColor = effectiveColors.first()
-                            for (r in activeRects) {
-                                drawRoundRect(
-                                    color = solidColor,
-                                    topLeft = r.topLeft,
-                                    size = Size(r.width, r.height),
-                                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                                    alpha = 0.80f,
-                                    style = Stroke(width = ambientBorderStrokePx)
-                                )
-                            }
-                        }
-                    }
-
-                    if (reflectWaveEnabled) {
-                        for (wave in waves) {
-                            val elapsed = (now - wave.startTimeNanos).coerceAtLeast(0L).toFloat()
-                            if (elapsed >= waveDurationNanos) continue
-                            val progress = (elapsed / waveDurationNanos.toFloat()).coerceIn(0f, 1f)
-                            val eased = 1f - (1f - progress).pow(1.35f)
-                            val frontRadius = eased * maxDist
-                            val outerRadius = (frontRadius + bandWidthPx * 0.5f).coerceAtLeast(2f)
-                            val innerRadius = (frontRadius - bandWidthPx * 0.65f).coerceAtLeast(0f)
-
-                            val alphaFactor = if (progress < 0.25f) 1f else (1f - ((progress - 0.25f) / 0.75f)).coerceIn(0f, 1f)
-                            val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.90f)
-                            val span = (1f - startStop).coerceAtLeast(0.10f)
-
-                            val colorStops = mutableListOf<Pair<Float, Color>>()
-                            colorStops.add(startStop to Color.Transparent)
-                            val n = wave.colors.size
-                            for (i in 0 until n) {
-                                val t = (i + 0.5f) / n.toFloat()
-                                val stop = (startStop + t * span * 0.92f).coerceIn(startStop, 0.99f)
-                                colorStops.add(stop to wave.colors[i])
-                            }
-                            colorStops.add(1f to Color.Transparent)
-
-                            val borderBrush = Brush.radialGradient(
-                                colorStops = colorStops.toTypedArray(),
-                                center = wave.center,
-                                radius = outerRadius
-                            )
-
-                            for (r in activeRects) {
-                                drawRoundRect(
-                                    brush = borderBrush,
-                                    topLeft = r.topLeft,
-                                    size = Size(r.width, r.height),
-                                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                                    alpha = alphaFactor * 0.30f,
-                                    style = Stroke(width = glowStrokePx),
-                                    blendMode = BlendMode.SrcOver
-                                )
-                                drawRoundRect(
-                                    brush = borderBrush,
-                                    topLeft = r.topLeft,
-                                    size = Size(r.width, r.height),
-                                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                                    alpha = alphaFactor * 0.95f,
-                                    style = Stroke(width = borderStrokePx),
-                                    blendMode = BlendMode.SrcOver
-                                )
-                            }
-                        }
-                    }
-
-                    pressedKeyRect?.let { r ->
-                        drawRoundRect(
-                            color = pressedAccentColor,
-                            topLeft = r.topLeft,
-                            size = Size(r.width, r.height),
-                            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                            alpha = 0.90f,
-                            style = Stroke(width = borderStrokePx * 1.4f)
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.weight(0.15f))
-
-        // Glowing Green Call Button
-        val greenGlowBrush = Brush.horizontalGradient(
-            colors = listOf(Color(0xFF00B838), Color(0xFF00E64D), Color(0xFF00B838))
-        )
-        Box(
-            modifier = Modifier
-                .widthIn(min = 180.dp, max = 240.dp)
-                .height(56.dp)
-                .shadow(
-                    elevation = 12.dp,
-                    shape = CircleShape,
-                    ambientColor = Color(0xFF00FF55),
-                    spotColor = Color(0xFF00FF55)
-                )
-                .clip(CircleShape)
-                .background(greenGlowBrush)
-                .border(1.4.dp, Color(0xFF6BFF9B), CircleShape)
-                .clickable {
-                    KeyFeedbackHelper.trigger(context, view, keySoundEnabled, keyVibrationEnabled)
-                    if (dialNumber.isBlank()) {
-                        callStatusMessage = "Enter a phone number first"
-                    } else {
-                        val hasCallPerm = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.CALL_PHONE
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (hasCallPerm) {
-                            placeRealCall(dialNumber)
+            InteractiveRgbKeyboardPreview(
+                typingMode = typingMode,
+                onSelectTypingMode = { mode ->
+                    typingMode = mode
+                    KeyboardPrefs.setTypingMode(context, mode)
+                    currentWordRaw = ""
+                    clauseRawWords.clear()
+                    lastCommittedClauseEnglish = ""
+                    lastCommittedGlideWord = ""
+                    previousCommittedWord = ""
+                    suggestions = emptyList()
+                },
+                currentThemeIndex = currentThemeIndex,
+                onSelectTheme = { idx ->
+                    currentThemeIndex = idx
+                    KeyboardPrefs.setThemeIndex(context, idx)
+                },
+                currentFontStyle = currentFontStyle,
+                onSelectFontStyle = { style ->
+                    currentFontStyle = style
+                    KeyboardPrefs.setFontStyle(context, style)
+                },
+                glideTypingEnabled = glideTypingEnabled,
+                onToggleGlideTyping = {
+                    glideTypingEnabled = it
+                    KeyboardPrefs.setGlideTypingEnabled(context, it)
+                },
+                autoSuggestionsEnabled = autoSuggestionsEnabled,
+                onToggleAutoSuggestions = {
+                    autoSuggestionsEnabled = it
+                    KeyboardPrefs.setAutoSuggestionsEnabled(context, it)
+                },
+                autoConvertOnSpace = autoConvertOnSpace,
+                onToggleAutoConvert = {
+                    autoConvertOnSpace = it
+                    KeyboardPrefs.setAutoConvert(context, it)
+                },
+                keyPopupEnabled = keyPopupEnabled,
+                onToggleKeyPopup = {
+                    keyPopupEnabled = it
+                    KeyboardPrefs.setPopupEnabled(context, it)
+                },
+                reflectWaveEnabled = reflectWaveEnabled,
+                onToggleReflectWave = {
+                    reflectWaveEnabled = it
+                    KeyboardPrefs.setReflectWaveEnabled(context, it)
+                },
+                borderGlowMode = borderGlowMode,
+                onSelectBorderGlowMode = { mode ->
+                    borderGlowMode = mode
+                    KeyboardPrefs.setBorderGlowMode(context, mode)
+                },
+                keySoundEnabled = keySoundEnabled,
+                onToggleKeySound = {
+                    keySoundEnabled = it
+                    KeyboardPrefs.setKeySoundEnabled(context, it)
+                },
+                keyVibrationEnabled = keyVibrationEnabled,
+                onToggleKeyVibration = {
+                    keyVibrationEnabled = it
+                    KeyboardPrefs.setKeyVibrationEnabled(context, it)
+                },
+                voiceLanguage = voiceLanguage,
+                onToggleVoiceLanguage = {
+                    voiceLanguage = if (voiceLanguage == "hi-IN") "en-IN" else "hi-IN"
+                    KeyboardPrefs.setVoiceLanguage(context, voiceLanguage)
+                },
+                numberRowEnabled = numberRowEnabled,
+                onToggleNumberRow = {
+                    numberRowEnabled = it
+                    KeyboardPrefs.setNumberRowEnabled(context, it)
+                },
+                keyboardSize = keyboardSize,
+                onSelectKeyboardSize = { size ->
+                    keyboardSize = size
+                    KeyboardPrefs.setKeyboardSize(context, size)
+                },
+                oneHandedMode = oneHandedMode,
+                onSelectOneHandedMode = { mode ->
+                    oneHandedMode = mode
+                    KeyboardPrefs.setOneHandedMode(context, mode)
+                },
+                isListeningVoice = isListeningVoice,
+                voiceStatusText = voiceStatusText,
+                onMicClick = {
+                    if (hasMicPermission) {
+                        if (isListeningVoice) {
+                            activeRecognizer?.stopListening()
+                            isListeningVoice = false
                         } else {
-                            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                            startSpeechRecognition()
+                        }
+                    } else {
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                },
+                suggestions = suggestions,
+                onClearSuggestions = {
+                    suggestions = emptyList()
+                    currentWordRaw = ""
+                },
+                onPickSuggestion = { cand ->
+                    if (lastCommittedGlideWord.isNotEmpty() && currentWordRaw.isEmpty()) {
+                        val formatted = if (typingMode == TypingMode.ENGLISH) UnicodeFontUtil.convert(cand, currentFontStyle) else cand
+                        val next = "$formatted "
+                        replaceBeforeCursor(lastCommittedGlideWord, next)
+                        lastCommittedGlideWord = next
+                        previousCommittedWord = cand
+                        refreshSuggestions("")
+                    } else {
+                        when (typingMode) {
+                            TypingMode.ENGLISH -> {
+                                val styledPrefix = UnicodeFontUtil.convert(currentWordRaw, currentFontStyle)
+                                replaceBeforeCursor(styledPrefix, UnicodeFontUtil.convert(cand, currentFontStyle) + " ")
+                                previousCommittedWord = cand
+                            }
+                            TypingMode.HINGLISH_TO_HINDI -> {
+                                replaceBeforeCursor(currentWordRaw, "$cand ")
+                                previousCommittedWord = currentWordRaw
+                            }
+                            TypingMode.HINGLISH_TO_ENGLISH -> {
+                                replaceBeforeCursor(currentWordRaw, "")
+                                val nextCommitted = "$cand "
+                                replaceBeforeCursor(lastCommittedClauseEnglish, nextCommitted)
+                                lastCommittedClauseEnglish = nextCommitted
+                                previousCommittedWord = cand
+                            }
+                        }
+                        currentWordRaw = ""
+                        refreshSuggestions("")
+                    }
+                },
+                onCharPressed = { ch, isLetter ->
+                    lastCommittedGlideWord = ""
+                    if (!isLetter) {
+                        currentWordRaw = ""
+                        if (ch in listOf(".", "!", "?", ",")) {
+                            clauseRawWords.clear()
+                            lastCommittedClauseEnglish = ""
+                            previousCommittedWord = ""
+                        }
+                        insertAtCursor(UnicodeFontUtil.convert(ch, currentFontStyle))
+                        suggestions = emptyList()
+                    } else if (typingMode == TypingMode.ENGLISH) {
+                        currentWordRaw += ch
+                        insertAtCursor(UnicodeFontUtil.convert(ch, currentFontStyle))
+                        refreshSuggestions(currentWordRaw)
+                    } else {
+                        currentWordRaw += ch
+                        insertAtCursor(ch)
+                        refreshSuggestions(currentWordRaw)
+                    }
+                },
+                onGlideWordCommitted = { candidates ->
+                    val best = candidates.firstOrNull() ?: return@InteractiveRgbKeyboardPreview
+                    currentWordRaw = ""
+                    val formatted = if (typingMode == TypingMode.ENGLISH) UnicodeFontUtil.convert(best, currentFontStyle) else best
+                    val committed = "$formatted "
+                    insertAtCursor(committed)
+                    lastCommittedGlideWord = committed
+                    previousCommittedWord = best
+                    suggestions = candidates
+                },
+                onSpacePressed = {
+                    lastCommittedGlideWord = ""
+                    val word = currentWordRaw
+                    if (word.isEmpty() || !autoConvertOnSpace || typingMode == TypingMode.ENGLISH) {
+                        insertAtCursor(" ")
+                        if (word.isNotEmpty()) previousCommittedWord = word
+                        currentWordRaw = ""
+                        refreshSuggestions("")
+                    } else {
+                        when (typingMode) {
+                            TypingMode.HINGLISH_TO_HINDI -> {
+                                val hindi = HinglishTranslator.transliterateToHindi(word).primary
+                                replaceBeforeCursor(word, "$hindi ")
+                            }
+                            TypingMode.HINGLISH_TO_ENGLISH -> {
+                                replaceBeforeCursor(word, "")
+                                clauseRawWords.add(word)
+                                val eng = HinglishTranslator.translateHinglishToEnglish(clauseRawWords.joinToString(" ")).primaryTranslation
+                                val committed = "$eng "
+                                replaceBeforeCursor(lastCommittedClauseEnglish, committed)
+                                lastCommittedClauseEnglish = committed
+                            }
+                            TypingMode.ENGLISH -> Unit
+                        }
+                        previousCommittedWord = word
+                        currentWordRaw = ""
+                        refreshSuggestions("")
+                    }
+                },
+                onMoveCursor = { dxSteps, dySteps ->
+                    moveCursorBySteps(dxSteps, dySteps)
+                },
+                onSelectAll = {
+                    val len = testTextValue.text.length
+                    testTextValue = testTextValue.copy(selection = TextRange(0, len))
+                },
+                onPunctuationPressed = { punct ->
+                    lastCommittedGlideWord = ""
+                    val word = currentWordRaw
+                    if (word.isNotEmpty() && autoConvertOnSpace && typingMode != TypingMode.ENGLISH) {
+                        when (typingMode) {
+                            TypingMode.HINGLISH_TO_HINDI -> {
+                                replaceBeforeCursor(word, HinglishTranslator.transliterateToHindi(word).primary + punct)
+                            }
+                            TypingMode.HINGLISH_TO_ENGLISH -> {
+                                replaceBeforeCursor(word, "")
+                                clauseRawWords.add(word)
+                                val eng = HinglishTranslator.translateHinglishToEnglish(clauseRawWords.joinToString(" ")).primaryTranslation
+                                replaceBeforeCursor(lastCommittedClauseEnglish, eng + punct)
+                            }
+                            TypingMode.ENGLISH -> Unit
+                        }
+                    } else {
+                        insertAtCursor(punct)
+                    }
+                    currentWordRaw = ""
+                    clauseRawWords.clear()
+                    lastCommittedClauseEnglish = ""
+                    previousCommittedWord = ""
+                    suggestions = emptyList()
+                },
+                onBackspace = {
+                    lastCommittedGlideWord = ""
+                    if (currentWordRaw.isNotEmpty()) {
+                        if (typingMode == TypingMode.ENGLISH) {
+                            val dropCount = UnicodeFontUtil.convert(currentWordRaw.last().toString(), currentFontStyle).length
+                            currentWordRaw = currentWordRaw.dropLast(1)
+                            deleteBeforeCursor(dropCount)
+                            refreshSuggestions(currentWordRaw)
+                        } else {
+                            currentWordRaw = currentWordRaw.dropLast(1)
+                            deleteBeforeCursor(1)
+                            refreshSuggestions(currentWordRaw)
+                        }
+                    } else {
+                        clauseRawWords.clear()
+                        lastCommittedClauseEnglish = ""
+                        deleteBeforeCursor(1)
+                    }
+                },
+                onEnter = {
+                    lastCommittedGlideWord = ""
+                    val word = currentWordRaw
+                    if (word.isNotEmpty() && autoConvertOnSpace && typingMode != TypingMode.ENGLISH) {
+                        when (typingMode) {
+                            TypingMode.HINGLISH_TO_HINDI -> {
+                                replaceBeforeCursor(word, HinglishTranslator.transliterateToHindi(word).primary)
+                            }
+                            TypingMode.HINGLISH_TO_ENGLISH -> {
+                                replaceBeforeCursor(word, "")
+                                clauseRawWords.add(word)
+                                val eng = HinglishTranslator.translateHinglishToEnglish(clauseRawWords.joinToString(" ")).primaryTranslation
+                                replaceBeforeCursor(lastCommittedClauseEnglish, eng)
+                            }
+                            TypingMode.ENGLISH -> Unit
                         }
                     }
+                    insertAtCursor("\n")
+                    currentWordRaw = ""
+                    clauseRawWords.clear()
+                    lastCommittedClauseEnglish = ""
+                    previousCommittedWord = ""
+                    suggestions = emptyList()
+                },
+                onDirectTextInsert = { txt ->
+                    currentWordRaw = ""
+                    lastCommittedGlideWord = ""
+                    suggestions = emptyList()
+                    insertAtCursor(txt)
+                },
+                currentText = testTextValue.text,
+                recentScreenshotUri = recentScreenshotUri,
+                onDismissScreenshot = {
+                    KeyboardPrefs.clearRecentScreenshot(context)
+                    recentScreenshotUri = null
+                    uploadStatusBadge = null
+                },
+                onUploadScreenshot = { uriStr ->
+                    val thumb = ScreenshotClipboardHelper.loadThumbnail(context, uriStr, 260)
+                    uploadedScreenshots.add(0, uriStr to thumb)
+                    try {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newUri(context.contentResolver, "Screenshot", android.net.Uri.parse(uriStr)))
+                    } catch (_: Exception) {
+                    }
+                    KeyboardPrefs.clearRecentScreenshot(context)
+                    recentScreenshotUri = null
+                    uploadStatusBadge = "Screenshot uploaded to Test Area"
                 }
-                .testTag("dialer_call_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Call,
-                    contentDescription = "Place Phone Call",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    text = "Call",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
+            )
         }
-
-        Spacer(modifier = Modifier.weight(0.05f))
     }
 }
 
-@Composable
-private fun DialerRgbKeyCap(
-    spec: DialerKeySpec,
-    rootCoordsProvider: () -> androidx.compose.ui.layout.LayoutCoordinates?,
-    onBoundsChanged: (String, Rect) -> Unit,
-    onTapDown: (Rect) -> Unit,
-    onTapRelease: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var localRect by remember { mutableStateOf(Rect.Zero) }
+private fun createSampleScreenshotBitmap(accentInt: Int): Bitmap {
+    val w = 360
+    val h = 220
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            0f, 0f, w.toFloat(), h.toFloat(),
+            intArrayOf(0xFF0E101A.toInt(), 0xFF191D2E.toInt(), 0xFF121521.toInt()),
+            null,
+            Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
 
-    Box(
-        modifier = modifier
-            .onGloballyPositioned { coords ->
-                val rootCoords = rootCoordsProvider()
-                val rect = if (rootCoords != null && rootCoords.isAttached && coords.isAttached) {
-                    val topLeft = rootCoords.localPositionOf(coords, Offset.Zero)
-                    Rect(
-                        offset = topLeft,
-                        size = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
-                    )
-                } else {
-                    val pos = coords.positionInParent()
-                    Rect(
-                        offset = pos,
-                        size = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
-                    )
-                }
-                localRect = rect
-                onBoundsChanged(spec.digit, rect)
-            }
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF15161D))
-            .border(0.65.dp, Color(0xFF222430), RoundedCornerShape(12.dp))
-            .pointerInput(spec.digit) {
-                detectTapGestures(
-                    onPress = { offset ->
-                        onTapDown(localRect)
-                        val released = try {
-                            awaitRelease()
-                            true
-                        } catch (e: Exception) {
-                            false
-                        }
-                        onTapRelease(released)
-                    }
-                )
-            }
-            .testTag("dialer_key_${spec.digit}"),
-        contentAlignment = Alignment.Center
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 5f
+        color = accentInt
+    }
+    canvas.drawRoundRect(RectF(8f, 8f, w - 8f, h - 8f), 18f, 18f, borderPaint)
+
+    val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF202538.toInt() }
+    canvas.drawRoundRect(RectF(24f, 30f, w - 24f, 96f), 14f, 14f, cardPaint)
+    canvas.drawRoundRect(RectF(24f, 114f, w - 90f, 160f), 12f, 12f, cardPaint)
+
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        textSize = 24f
+        isFakeBoldText = true
+    }
+    canvas.drawText("RGB SCREENSHOT", 42f, 70f, textPaint)
+
+    val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentInt
+        textSize = 16f
+        isFakeBoldText = true
+    }
+    canvas.drawText("Tap pill to upload", 42f, 144f, subPaint)
+    return bmp
+}
+
+@Composable
+private fun AppSettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    accentColor: Color,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF1A1B24))
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = spec.digit,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                textAlign = TextAlign.Center
-            )
-            if (spec.letters.isNotEmpty()) {
-                Text(
-                    text = spec.letters,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFF8A8E9E),
-                    letterSpacing = 1.sp
-                )
-            }
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(text = title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(text = subtitle, fontSize = 10.sp, color = Color(0xFF8E93A6))
         }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = accentColor,
+                uncheckedThumbColor = Color(0xFFB0B5C4),
+                uncheckedTrackColor = Color(0xFF2B2E3D)
+            )
+        )
     }
 }

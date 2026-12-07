@@ -20,6 +20,25 @@ enum class BorderGlowMode(val label: String, val previewHex: Long) {
     DEEP_YELLOW("Deep Yellow", 0xFFFFD000)
 }
 
+enum class KeyboardSize(val label: String, val keyRowHeightDp: Int, val previewHeightDp: Int) {
+    COMPACT("Compact", 40, 294),
+    STANDARD("Standard", 46, 326),
+    TALL("Tall", 52, 358)
+}
+
+enum class OneHandedMode(val label: String) {
+    OFF("Standard"),
+    LEFT("Left Hand"),
+    RIGHT("Right Hand")
+}
+
+enum class SettingsCategory(val title: String, val shortLabel: String) {
+    GENERAL("General & Modes", "General"),
+    TYPING("Typing & Glide", "Typing"),
+    RGB_GLOW("RGB Lighting", "RGB Glow"),
+    LAYOUT("Layout & Size", "Layout")
+}
+
 data class RgbThemeSpec(
     val name: String,
     val accentInt: Int,
@@ -117,7 +136,6 @@ object KeyboardThemes {
         val spec = all.getOrElse(themeIndex) { all[0] }
         return if (spec.isSequentialCycle) {
             if (isRapidMultiTap) {
-                // Shift rainbow bands slightly per rapid tap so fast typing produces vibrant moving rainbow rings
                 val shift = tapIndex % (deepRainbowInt.size - 1)
                 IntArray(deepRainbowInt.size) { i ->
                     deepRainbowInt[(i + shift) % (deepRainbowInt.size - 1)]
@@ -170,6 +188,13 @@ object KeyboardPrefs {
     const val KEY_BORDER_GLOW_MODE = "border_glow_mode"
     const val KEY_SOUND_ENABLED = "key_sound_enabled"
     const val KEY_VIBRATION_ENABLED = "key_vibration_enabled"
+    const val KEY_NUMBER_ROW_ENABLED = "number_row_enabled"
+    const val KEY_KEYBOARD_SIZE = "keyboard_size"
+    const val KEY_ONE_HANDED_MODE = "one_handed_mode"
+    const val KEY_RECENT_EMOJIS = "recent_emojis"
+    const val KEY_RECENT_SCREENSHOT_URI = "recent_screenshot_uri"
+    const val KEY_RECENT_SCREENSHOT_LABEL = "recent_screenshot_label"
+    const val KEY_RECENT_SCREENSHOT_TIME = "recent_screenshot_time"
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -263,6 +288,70 @@ object KeyboardPrefs {
 
     fun setKeyVibrationEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_VIBRATION_ENABLED, enabled).apply()
+    }
+
+    fun isNumberRowEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_NUMBER_ROW_ENABLED, true)
+
+    fun setNumberRowEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_NUMBER_ROW_ENABLED, enabled).apply()
+    }
+
+    fun getKeyboardSize(context: Context): KeyboardSize {
+        val raw = prefs(context).getString(KEY_KEYBOARD_SIZE, KeyboardSize.STANDARD.name)
+        return KeyboardSize.entries.firstOrNull { it.name == raw } ?: KeyboardSize.STANDARD
+    }
+
+    fun setKeyboardSize(context: Context, size: KeyboardSize) {
+        prefs(context).edit().putString(KEY_KEYBOARD_SIZE, size.name).apply()
+    }
+
+    fun getOneHandedMode(context: Context): OneHandedMode {
+        val raw = prefs(context).getString(KEY_ONE_HANDED_MODE, OneHandedMode.OFF.name)
+        return OneHandedMode.entries.firstOrNull { it.name == raw } ?: OneHandedMode.OFF
+    }
+
+    fun setOneHandedMode(context: Context, mode: OneHandedMode) {
+        prefs(context).edit().putString(KEY_ONE_HANDED_MODE, mode.name).apply()
+    }
+
+    fun getRecentEmojis(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_RECENT_EMOJIS, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\u001F").filter { it.isNotEmpty() }
+    }
+
+    fun recordRecentEmoji(context: Context, emoji: String) {
+        val current = getRecentEmojis(context).toMutableList()
+        current.remove(emoji)
+        current.add(0, emoji)
+        val trimmed = current.take(24)
+        prefs(context).edit().putString(KEY_RECENT_EMOJIS, trimmed.joinToString("\u001F")).apply()
+    }
+
+    fun getRecentScreenshotUri(context: Context): String? =
+        prefs(context).getString(KEY_RECENT_SCREENSHOT_URI, null)?.takeIf { it.isNotBlank() }
+
+    fun getRecentScreenshotLabel(context: Context): String =
+        prefs(context).getString(KEY_RECENT_SCREENSHOT_LABEL, "Screenshot") ?: "Screenshot"
+
+    fun getRecentScreenshotTime(context: Context): Long =
+        prefs(context).getLong(KEY_RECENT_SCREENSHOT_TIME, 0L)
+
+    fun setRecentScreenshot(context: Context, uriString: String, label: String = "Screenshot") {
+        prefs(context).edit()
+            .putString(KEY_RECENT_SCREENSHOT_URI, uriString)
+            .putString(KEY_RECENT_SCREENSHOT_LABEL, label)
+            .putLong(KEY_RECENT_SCREENSHOT_TIME, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun clearRecentScreenshot(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_RECENT_SCREENSHOT_URI)
+            .remove(KEY_RECENT_SCREENSHOT_LABEL)
+            .remove(KEY_RECENT_SCREENSHOT_TIME)
+            .apply()
     }
 }
 

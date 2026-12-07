@@ -1,0 +1,1012 @@
+package com.example
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.GridLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+internal class ImePanelCallbacks(
+    val activeTheme: () -> RgbThemeSpec,
+    val getTypingMode: () -> TypingMode,
+    val getFontStyle: () -> FontStyle,
+    val getKeyboardSize: () -> KeyboardSize,
+    val getOneHandedMode: () -> OneHandedMode,
+    val getClipboardHistory: () -> List<String>,
+    val getRecentScreenshotUri: () -> String?,
+    val getRecentEmojis: () -> List<String>,
+    val getSettingsCategory: () -> SettingsCategory,
+    val setSettingsCategory: (SettingsCategory) -> Unit,
+    val getFontsSubTab: () -> Int,
+    val setFontsSubTab: (Int) -> Unit,
+    val getSelectedEmojiCat: () -> Int,
+    val setSelectedEmojiCat: (Int) -> Unit,
+    val getSelectedSymbolCat: () -> Int,
+    val setSelectedSymbolCat: (Int) -> Unit,
+    val onOpenPanel: (ImePanelMode) -> Unit,
+    val onSelectTypingMode: (TypingMode) -> Unit,
+    val onSelectFontStyle: (FontStyle) -> Unit,
+    val onInsertText: (String) -> Unit,
+    val onInsertEmoji: (String) -> Unit,
+    val onCopyCurrent: () -> Unit,
+    val onDeleteClipItem: (String) -> Unit,
+    val onClearClips: () -> Unit,
+    val onUploadScreenshot: (String) -> Unit,
+    val onDismissScreenshot: () -> Unit,
+    val onSendDpad: (Int) -> Unit,
+    val onSelectAll: () -> Unit,
+    val onBackspace: () -> Unit,
+    val onCycleKeyboardSize: () -> Unit,
+    val onCycleOneHanded: () -> Unit,
+    val onRefreshUi: () -> Unit,
+    val onTriggerWave: (View) -> Unit,
+    val onOpenFullApp: () -> Unit
+)
+
+internal enum class ImePanelMode {
+    KEYBOARD,
+    MORE_TOOLS,
+    MODES,
+    FONTS,
+    ALL_SYMBOLS,
+    EMOJI,
+    CLIPBOARD,
+    TEXT_EDIT,
+    NUMPAD,
+    SETTINGS
+}
+
+internal object ImePanelBuilders {
+
+    fun pillBg(fillColor: Int, strokeColor: Int, radiusDp: Float, density: Float): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(fillColor)
+            cornerRadius = radiusDp * density
+            setStroke(1, strokeColor)
+        }
+    }
+
+    fun buildMoreToolsPanel(ctx: Context, container: LinearLayout, density: Float, cb: ImePanelCallbacks) {
+        val theme = cb.activeTheme()
+        val tools = listOf(
+            Triple("A⇄अ", "Modes\n${cb.getTypingMode().shortBadge}") { cb.onOpenPanel(ImePanelMode.MODES) },
+            Triple("𝐀", "Stylish\nFonts") { cb.onOpenPanel(ImePanelMode.FONTS) },
+            Triple("@#₹", "All\nSymbols") { cb.onOpenPanel(ImePanelMode.ALL_SYMBOLS) },
+            Triple("✥", "Text\nEditing") { cb.onOpenPanel(ImePanelMode.TEXT_EDIT) },
+            Triple("1234", "Num\nPad") { cb.onOpenPanel(ImePanelMode.NUMPAD) },
+            Triple("↕", "Size\n${cb.getKeyboardSize().label}") { cb.onCycleKeyboardSize() },
+            Triple("◧", "One-Hand\n${cb.getOneHandedMode().label}") { cb.onCycleOneHanded() },
+            Triple("🎨", "RGB\nThemes") {
+                cb.setSettingsCategory(SettingsCategory.RGB_GLOW)
+                cb.onOpenPanel(ImePanelMode.SETTINGS)
+            }
+        )
+
+        val pad = (4 * density).toInt()
+        for (chunk in tools.chunked(4)) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                    setMargins(pad, pad, pad, pad)
+                }
+            }
+            for ((icon, label, action) in chunk) {
+                val card = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = pillBg(AndroidColor.parseColor("#161822"), AndroidColor.parseColor("#282B3B"), 12f, density)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        cb.onTriggerWave(it)
+                        action()
+                    }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                        setMargins(pad, 0, pad, 0)
+                    }
+                }
+                val circle = TextView(ctx).apply {
+                    text = icon
+                    textSize = 14.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(AndroidColor.WHITE)
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(AndroidColor.parseColor("#212433"))
+                        setStroke((1 * density).toInt().coerceAtLeast(1), theme.accentInt)
+                    }
+                    layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt()).apply {
+                        bottomMargin = (4 * density).toInt()
+                    }
+                }
+                card.addView(circle)
+                card.addView(TextView(ctx).apply {
+                    text = label
+                    textSize = 10f
+                    setTextColor(AndroidColor.parseColor("#D0D4E2"))
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                })
+                row.addView(card)
+            }
+            container.addView(row)
+        }
+    }
+
+    fun buildModesPanel(ctx: Context, container: LinearLayout, density: Float, cb: ImePanelCallbacks) {
+        val theme = cb.activeTheme()
+        val mode = cb.getTypingMode()
+        val font = cb.getFontStyle()
+
+        fun addCard(row: LinearLayout, title: String, l1: String, l2: String, selected: Boolean, onClick: () -> Unit) {
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = pillBg(
+                    if (selected) AndroidColor.parseColor("#1D2332") else AndroidColor.parseColor("#161822"),
+                    if (selected) theme.accentInt else AndroidColor.parseColor("#2B2E3D"),
+                    10f,
+                    density
+                )
+                setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                }
+            }
+            card.addView(TextView(ctx).apply {
+                text = title; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(AndroidColor.WHITE); gravity = Gravity.CENTER; maxLines = 1
+            })
+            card.addView(TextView(ctx).apply {
+                text = l1; textSize = 11f; setTextColor(AndroidColor.parseColor("#D0D4E2")); gravity = Gravity.CENTER; maxLines = 1
+            })
+            card.addView(TextView(ctx).apply {
+                text = l2; textSize = 10.5f; setTextColor(theme.accentInt); gravity = Gravity.CENTER; maxLines = 1
+            })
+            row.addView(card)
+        }
+
+        val r1 = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        addCard(r1, "abc → हिंदी", "dog → डॉग", "cat → कैट", mode == TypingMode.HINGLISH_TO_HINDI) {
+            cb.onSelectTypingMode(TypingMode.HINGLISH_TO_HINDI)
+        }
+        addCard(r1, "Hinglish → English", "kya haal hai", "→ How are you?", mode == TypingMode.HINGLISH_TO_ENGLISH) {
+            cb.onSelectTypingMode(TypingMode.HINGLISH_TO_ENGLISH)
+        }
+        container.addView(r1)
+
+        val r2 = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        addCard(r2, "English", "q w e r t y", "Glide & Suggest", mode == TypingMode.ENGLISH) {
+            cb.onSelectTypingMode(TypingMode.ENGLISH)
+        }
+        addCard(r2, "𝐀 Fonts (${font.displayName})", "𝐁𝐨𝐥𝐝  𝐼𝑡𝑎𝑙𝑖𝑐", "𝔊𝔬𝔱𝔥𝔦𝔠  🅑🅤🅑🅑🅛🅔", font != FontStyle.NORMAL) {
+            cb.onOpenPanel(ImePanelMode.FONTS)
+        }
+        container.addView(r2)
+    }
+
+    fun buildFontsPanel(ctx: Context, container: LinearLayout, density: Float, cb: ImePanelCallbacks) {
+        val theme = cb.activeTheme()
+        val subTab = cb.getFontsSubTab()
+
+        val tabs = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (32 * density).toInt()).apply {
+                bottomMargin = (4 * density).toInt()
+            }
+        }
+        listOf("Unicode Fonts (${FontStyle.entries.size})", "Text Designs & Art").forEachIndexed { idx, label ->
+            val selected = subTab == idx
+            tabs.addView(TextView(ctx).apply {
+                text = label
+                textSize = 11f
+                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (selected) AndroidColor.BLACK else AndroidColor.WHITE)
+                gravity = Gravity.CENTER
+                background = pillBg(
+                    if (selected) theme.accentInt else AndroidColor.parseColor("#171923"),
+                    if (selected) theme.accentInt else AndroidColor.parseColor("#2B2E3D"),
+                    8f,
+                    density
+                )
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    cb.setFontsSubTab(idx)
+                    cb.onRefreshUi()
+                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins((3 * density).toInt(), 0, (3 * density).toInt(), 0)
+                }
+            })
+        }
+        container.addView(tabs)
+
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val grid = GridLayout(ctx).apply {
+            columnCount = 2
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        if (subTab == 0) {
+            val currentFont = cb.getFontStyle()
+            for (style in FontStyle.entries) {
+                val isSelected = style == currentFont
+                val sample = if (style == FontStyle.NORMAL) "Normal abc" else UnicodeFontUtil.convert("Abc 123", style)
+                val card = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = pillBg(
+                        if (isSelected) AndroidColor.parseColor("#1D2430") else AndroidColor.parseColor("#171923"),
+                        if (isSelected) theme.accentInt else AndroidColor.parseColor("#2B2E3D"),
+                        8f,
+                        density
+                    )
+                    setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { cb.onSelectFontStyle(style) }
+                }
+                card.addView(TextView(ctx).apply {
+                    text = style.displayName; textSize = 12f
+                    setTextColor(if (isSelected) theme.accentInt else AndroidColor.WHITE); gravity = Gravity.CENTER; maxLines = 1
+                })
+                card.addView(TextView(ctx).apply {
+                    text = sample; textSize = 10f
+                    setTextColor(AndroidColor.parseColor("#9DA2B3")); gravity = Gravity.CENTER; maxLines = 1
+                })
+                grid.addView(card, GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = (46 * density).toInt()
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins((3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt())
+                })
+            }
+        } else {
+            for (preset in KeyboardDataBank.textDesignPresets) {
+                val card = TextView(ctx).apply {
+                    text = preset.label
+                    textSize = 11.5f
+                    setTextColor(AndroidColor.WHITE)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    background = pillBg(AndroidColor.parseColor("#171923"), AndroidColor.parseColor("#2B2E3D"), 8f, density)
+                    setPadding((6 * density).toInt(), 0, (6 * density).toInt(), 0)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        cb.onInsertText(preset.insertText)
+                        cb.onOpenPanel(ImePanelMode.KEYBOARD)
+                    }
+                }
+                grid.addView(card, GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = (42 * density).toInt()
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins((3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt())
+                })
+            }
+        }
+        scroll.addView(grid)
+        container.addView(scroll)
+    }
+
+    fun buildAllSymbolsPanel(ctx: Context, container: LinearLayout, density: Float, cb: ImePanelCallbacks) {
+        val theme = cb.activeTheme()
+        val categories = KeyboardDataBank.allSymbolCategories
+        val selIdx = cb.getSelectedSymbolCat().coerceIn(0, categories.lastIndex)
+
+        val tabScroll = HorizontalScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (32 * density).toInt()).apply {
+                bottomMargin = (4 * density).toInt()
+            }
+            isHorizontalScrollBarEnabled = false
+        }
+        val tabRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        categories.forEachIndexed { idx, cat ->
+            val selected = idx == selIdx
+            tabRow.addView(TextView(ctx).apply {
+                text = cat.title
+                textSize = 11f
+                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (selected) AndroidColor.BLACK else AndroidColor.WHITE)
+                gravity = Gravity.CENTER
+                setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
+                background = pillBg(
+                    if (selected) theme.accentInt else AndroidColor.parseColor("#171923"),
+                    if (selected) theme.accentInt else AndroidColor.parseColor("#2B2E3D"),
+                    8f,
+                    density
+                )
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    cb.setSelectedSymbolCat(idx)
+                    cb.onRefreshUi()
+                }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (30 * density).toInt()).apply {
+                    marginEnd = (5 * density).toInt()
+                }
+            })
+        }
+        tabScroll.addView(tabRow)
+        container.addView(tabScroll)
+
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val grid = GridLayout(ctx).apply {
+            columnCount = 8
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        for (sym in categories[selIdx].symbols) {
+            val btn = TextView(ctx).apply {
+                text = sym
+                textSize = 17f
+                setTextColor(AndroidColor.WHITE)
+                gravity = Gravity.CENTER
+                background = pillBg(AndroidColor.parseColor("#1A1C26"), AndroidColor.parseColor("#292C3A"), 7f, density)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { cb.onInsertText(sym) }
+            }
+            grid.addView(btn, GridLayout.LayoutParams().apply {
+                width = 0
+                height = (40 * density).toInt()
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
+            })
+        }
+        scroll.addView(grid)
+        container.addView(scroll)
+    }
+
+    fun buildEmojiPanel(ctx: Context, container: LinearLayout, density: Float, cb: ImePanelCallbacks) {
+        val theme = cb.activeTheme()
+        val categories = KeyboardDataBank.emojiCategories
+        val recent = cb.getRecentEmojis()
+        val selIdx = cb.getSelectedEmojiCat().coerceIn(0, categories.lastIndex)
+        val activeCat = categories[selIdx]
+        val list = if (activeCat.id == "recent") recent.ifEmpty { categories[1].emojis.take(16) } else activeCat.emojis
+
+        val tabScroll = HorizontalScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt())
+            isHorizontalScrollBarEnabled = false
+        }
+        val tabRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        categories.forEachIndexed { idx, cat ->
+            val selected = idx == selIdx
+            tabRow.addView(TextView(ctx).apply {
+                text = cat.icon
+                textSize = 16f
+                gravity = Gravity.CENTER
+                background = if (selected) {
+                    pillBg(AndroidColor.parseColor("#222636"), theme.accentInt, 8f, density)
+                } else null
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    cb.setSelectedEmojiCat(idx)
+                    cb.onRefreshUi()
+                }
+                layoutParams = LinearLayout.LayoutParams((34 * density).toInt(), (30 * density).toInt()).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+            })
+        }
+        tabScroll.addView(tabRow)
+        container.addView(tabScroll)
+
+        container.addView(TextView(ctx).apply {
+            text = activeCat.title
+            textSize = 10.5f
+            setTextColor(AndroidColor.parseColor("#9DA2B3"))
+            setPadding((6 * density).toInt(), 0, 0, (3 * density).toInt())
+        })
+
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val grid = GridLayout(ctx).apply {
+            columnCount = 8
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        for (em in list) {
+            val btn = TextView(ctx).apply {
+                text = em
+                textSize = 20f
+                gravity = Gravity.CENTER
+                background = pillBg(AndroidColor.parseColor("#181A22"), AndroidColor.parseColor("#222532"), 8f, density)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { cb.onInsertEmoji(em) }
+            }
+            grid.addView(btn, GridLayout.LayoutParams().apply {
+                width = 0
+                height = (40 * density).toInt()
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
+            })
+        }
+        scroll.addView(grid)
+        container.addView(scroll)
+    }
+
+    fun buildClipboardPanel(ctx: Context, container: LinearLayout, density: Float, cb: ImePanelCallbacks) {
+        val theme = cb.activeTheme()
+        val actionRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt()).apply {
+                bottomMargin = (5 * density).toInt()
+            }
+        }
+        fun addActionBtn(label: String, color: Int, weight: Float, onClick: () -> Unit) {
+            actionRow.addView(TextView(ctx).apply {
+                text = label
+                textSize = 11.5f
+                setTextColor(color)
+                gravity = Gravity.CENTER
+                background = pillBg(AndroidColor.parseColor("#161822"), AndroidColor.parseColor("#282A36"), 8f, density)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+            })
+        }
+        addActionBtn("✂ Copy Text", AndroidColor.WHITE, 1f) { cb.onCopyCurrent() }
+        addActionBtn("📋 Paste Latest", theme.accentInt, 1f) {
+            cb.getClipboardHistory().firstOrNull()?.let { cb.onInsertText(it) }
+        }
+        addActionBtn("Clear All", AndroidColor.parseColor("#FF6B6B"), 0.8f) { cb.onClearClips() }
+        container.addView(actionRow)
+
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val listCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        val scUri = cb.getRecentScreenshotUri()
+        if (scUri != null) {
+            val bmp = ScreenshotClipboardHelper.loadThumbnail(ctx, scUri, 120)
+            val scRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = pillBg(AndroidColor.parseColor("#171A26"), theme.accentInt, 9f, density)
+                setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (5 * density).toInt()
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { cb.onUploadScreenshot(scUri) }
+            }
+            if (bmp != null) {
+                scRow.addView(ImageView(ctx).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    layoutParams = LinearLayout.LayoutParams((42 * density).toInt(), (42 * density).toInt()).apply {
+                        marginEnd = (8 * density).toInt()
+                    }
+                })
+            }
+            val col = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(ctx).apply {
+                text = "Recent Screenshot"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(AndroidColor.WHITE)
+            })
+            col.addView(TextView(ctx).apply {
+                text = "Tap to upload / attach"; textSize = 10f; setTextColor(theme.accentInt)
+            })
+            scRow.addView(col)
+            scRow.addView(TextView(ctx).apply {
+                text = "✕"
+                textSize = 13f
+                setTextColor(AndroidColor.parseColor("#FF7A7A"))
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(AndroidColor.parseColor("#242838"))
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { cb.onDismissScreenshot() }
+                layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt())
+            })
+            listCol.addView(scRow)
+        }
+
+        val clips = cb.getClipboardHistory()
+        if (clips.isEmpty() && scUri == null) {
+            listCol.addView(TextView(ctx).apply {
+                text = "Clipboard is empty.\nCopy any text to view, paste, or delete it here."
+                textSize = 12f
+                setTextColor(AndroidColor.parseColor("#8A8D9A"))
+                gravity = Gravity.CENTER
+                setPadding(16, 48, 16, 48)
+            })
+        } else {
+            for (clipText in clips) {
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = pillBg(AndroidColor.parseColor("#181A24"), AndroidColor.parseColor("#282A36"), 8f, density)
+                    setPadding((10 * density).toInt(), (7 * density).toInt(), (6 * density).toInt(), (7 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = (4 * density).toInt()
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { cb.onInsertText(clipText) }
+                }
+                row.addView(TextView(ctx).apply {
+                    text = clipText.replace("\n", " ")
+                    maxLines = 2
+                    textSize = 12.5f
+                    setTextColor(AndroidColor.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = (6 * density).toInt()
+                    }
+                })
+                row.addView(TextView(ctx).apply {
+                    text = "✕"
+                    textSize = 12.5f
+                    setTextColor(AndroidColor.parseColor("#FF7A7A"))
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(AndroidColor.parseColor("#232635"))
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { cb.onDeleteClipItem(clipText) }
+                    layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt())
+                })
+                listCol.addView(row)
+            }
+        }
+        scroll.addView(listCol)
+        container.addView(scroll)
+    }
+
+    fun buildTextEditPanel(ctx: Context, container: LinearLayout, density: Float, cb: ImePanelCallbacks) {
+        val theme = cb.activeTheme()
+        val rootRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+        }
+
+        val dpadCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f).apply {
+                marginEnd = (6 * density).toInt()
+            }
+        }
+        fun dpadBtn(label: String, onClick: () -> Unit): TextView {
+            return TextView(ctx).apply {
+                text = label
+                textSize = 18f
+                setTextColor(AndroidColor.WHITE)
+                gravity = Gravity.CENTER
+                background = pillBg(AndroidColor.parseColor("#181A24"), theme.accentInt, 10f, density)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins((3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt())
+                }
+            }
+        }
+        val topDpad = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        topDpad.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        topDpad.addView(dpadBtn("▲") { cb.onSendDpad(KeyEvent.KEYCODE_DPAD_UP) })
+        topDpad.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        dpadCol.addView(topDpad)
+
+        val botDpad = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        botDpad.addView(dpadBtn("◀") { cb.onSendDpad(KeyEvent.KEYCODE_DPAD_LEFT) })
+        botDpad.addView(dpadBtn("▼") { cb.onSendDpad(KeyEvent.KEYCODE_DPAD_DOWN) })
+        botDpad.addView(dpadBtn("▶") { cb.onSendDpad(KeyEvent.KEYCODE_DPAD_RIGHT) })
+        dpadCol.addView(botDpad)
+        rootRow.addView(dpadCol)
+
+        val actionsCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        }
+        fun actionBtn(label: String, onClick: () -> Unit): TextView {
+            return TextView(ctx).apply {
+                text = label
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(AndroidColor.WHITE)
+                gravity = Gravity.CENTER
+                background = pillBg(AndroidColor.parseColor("#181A24"), AndroidColor.parseColor("#2B2E3D"), 10f, density)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins((3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt())
+                }
+            }
+        }
+        val act1 = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        act1.addView(actionBtn("Select All") { cb.onSelectAll() })
+        act1.addView(actionBtn("Copy") { cb.onCopyCurrent() })
+        actionsCol.addView(act1)
+
+        val act2 = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        act2.addView(actionBtn("Paste") {
+            cb.getClipboardHistory().firstOrNull()?.let { cb.onInsertText(it) }
+        })
+        act2.addView(actionBtn("⌫ Del") { cb.onBackspace() })
+        actionsCol.addView(act2)
+        rootRow.addView(actionsCol)
+
+        container.addView(rootRow)
+    }
+
+    fun buildCategorizedSettingsPanel(
+        ctx: Context,
+        container: LinearLayout,
+        density: Float,
+        cb: ImePanelCallbacks,
+        onTogglePrefChanged: (String) -> Unit
+    ) {
+        val theme = cb.activeTheme()
+        val cat = cb.getSettingsCategory()
+
+        val tabRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (32 * density).toInt()).apply {
+                bottomMargin = (4 * density).toInt()
+            }
+        }
+        for (c in SettingsCategory.entries) {
+            val selected = c == cat
+            tabRow.addView(TextView(ctx).apply {
+                text = c.shortLabel
+                textSize = 11f
+                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (selected) AndroidColor.BLACK else AndroidColor.WHITE)
+                gravity = Gravity.CENTER
+                background = pillBg(
+                    if (selected) theme.accentInt else AndroidColor.parseColor("#171923"),
+                    if (selected) theme.accentInt else AndroidColor.parseColor("#2B2E3D"),
+                    8f,
+                    density
+                )
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    cb.setSettingsCategory(c)
+                    cb.onRefreshUi()
+                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins((2 * density).toInt(), 0, (2 * density).toInt(), 0)
+                }
+            })
+        }
+        container.addView(tabRow)
+
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val list = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setPadding((3 * density).toInt(), (2 * density).toInt(), (3 * density).toInt(), (4 * density).toInt())
+        }
+
+        fun addToggle(title: String, sub: String, checked: Boolean, key: String) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = pillBg(AndroidColor.parseColor("#161822"), AndroidColor.parseColor("#252836"), 10f, density)
+                setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (5 * density).toInt()
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onTogglePrefChanged(key) }
+            }
+            val textCol = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * density).toInt()
+                }
+            }
+            textCol.addView(TextView(ctx).apply {
+                text = title; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(AndroidColor.WHITE)
+            })
+            textCol.addView(TextView(ctx).apply {
+                text = sub; textSize = 10f; setTextColor(AndroidColor.parseColor("#8E93A6"))
+            })
+            row.addView(textCol)
+            row.addView(TextView(ctx).apply {
+                text = if (checked) "ON" else "OFF"
+                textSize = 10f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (checked) AndroidColor.BLACK else AndroidColor.parseColor("#B0B5C4"))
+                gravity = Gravity.CENTER
+                background = pillBg(
+                    if (checked) theme.accentInt else AndroidColor.parseColor("#252836"),
+                    if (checked) theme.accentInt else AndroidColor.parseColor("#35394A"),
+                    12f,
+                    density
+                )
+                layoutParams = LinearLayout.LayoutParams((44 * density).toInt(), (22 * density).toInt())
+            })
+            list.addView(row)
+        }
+
+        when (cat) {
+            SettingsCategory.GENERAL -> {
+                val currentMode = cb.getTypingMode()
+                val modeRow = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt()).apply {
+                        bottomMargin = (6 * density).toInt()
+                    }
+                }
+                for (m in TypingMode.entries) {
+                    val sel = m == currentMode
+                    modeRow.addView(TextView(ctx).apply {
+                        text = m.label
+                        textSize = 10.5f
+                        setTextColor(if (sel) theme.accentInt else AndroidColor.WHITE)
+                        gravity = Gravity.CENTER
+                        background = pillBg(
+                            if (sel) AndroidColor.parseColor("#1F2738") else AndroidColor.parseColor("#171923"),
+                            if (sel) theme.accentInt else AndroidColor.parseColor("#2B2E3D"),
+                            8f,
+                            density
+                        )
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            KeyboardPrefs.setTypingMode(ctx, m)
+                            cb.onRefreshUi()
+                        }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                            marginEnd = (4 * density).toInt()
+                        }
+                    })
+                }
+                list.addView(modeRow)
+                addToggle("Key Tap Sound", "Play crisp click sound on taps", KeyboardPrefs.isKeySoundEnabled(ctx), "sound")
+                addToggle("Key Tap Vibration", "Haptic feedback on key taps", KeyboardPrefs.isKeyVibrationEnabled(ctx), "vibration")
+                val vLang = KeyboardPrefs.getVoiceLanguage(ctx)
+                addToggle("Voice Mic Language", if (vLang == "hi-IN") "Hindi (hi-IN)" else "English / Hinglish (en-IN)", vLang == "hi-IN", "voice_lang")
+                list.addView(TextView(ctx).apply {
+                    text = "⚙ Open Full App Settings"
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(theme.accentInt)
+                    gravity = Gravity.CENTER
+                    background = pillBg(AndroidColor.parseColor("#181A22"), theme.accentInt, 9f, density)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { cb.onOpenFullApp() }
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (38 * density).toInt())
+                })
+            }
+
+            SettingsCategory.TYPING -> {
+                addToggle("Glide Typing (Swipe)", "Accurate start-to-end swipe decoding", KeyboardPrefs.isGlideTypingEnabled(ctx), "glide")
+                addToggle("Auto-Suggestions Bar", "3 smart suggestions while typing", KeyboardPrefs.isAutoSuggestionsEnabled(ctx), "suggestions")
+                addToggle("Auto-Convert on Space", "Convert Hinglish word on Space", KeyboardPrefs.isAutoConvert(ctx), "autoconvert")
+                addToggle("Key Press Popup", "Floating key badge on tap", KeyboardPrefs.isPopupEnabled(ctx), "popup")
+            }
+
+            SettingsCategory.RGB_GLOW -> {
+                addToggle("Tap Reflect Wave", "Deep Red → Blue → Green → Yellow border waves", KeyboardPrefs.isReflectWaveEnabled(ctx), "reflect")
+                list.addView(TextView(ctx).apply {
+                    text = "Always-On Key Border Glow"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(AndroidColor.parseColor("#B8BCC8"))
+                    setPadding((4 * density).toInt(), (3 * density).toInt(), 0, (4 * density).toInt())
+                })
+                val glowMode = KeyboardPrefs.getBorderGlowMode(ctx)
+                val glowScroll = HorizontalScrollView(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt()).apply {
+                        bottomMargin = (6 * density).toInt()
+                    }
+                    isHorizontalScrollBarEnabled = false
+                }
+                val glowInner = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                for (gm in BorderGlowMode.entries) {
+                    val sel = gm == glowMode
+                    val cInt = gm.previewHex.toInt()
+                    glowInner.addView(TextView(ctx).apply {
+                        text = gm.label
+                        textSize = 11f
+                        setTextColor(if (sel && gm == BorderGlowMode.DEEP_YELLOW) AndroidColor.BLACK else AndroidColor.WHITE)
+                        gravity = Gravity.CENTER
+                        setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
+                        background = pillBg(if (sel) cInt else AndroidColor.parseColor("#181A22"), if (sel) cInt else AndroidColor.parseColor("#2B2D3A"), 8f, density)
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            KeyboardPrefs.setBorderGlowMode(ctx, gm)
+                            cb.onRefreshUi()
+                        }
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (30 * density).toInt()).apply {
+                            marginEnd = (5 * density).toInt()
+                        }
+                    })
+                }
+                glowScroll.addView(glowInner)
+                list.addView(glowScroll)
+
+                list.addView(TextView(ctx).apply {
+                    text = "Tap Wave Palette"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(AndroidColor.parseColor("#B8BCC8"))
+                    setPadding((4 * density).toInt(), (2 * density).toInt(), 0, (4 * density).toInt())
+                })
+                val thIdx = KeyboardPrefs.getThemeIndex(ctx)
+                val thScroll = HorizontalScrollView(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (36 * density).toInt())
+                    isHorizontalScrollBarEnabled = false
+                }
+                val thInner = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                KeyboardThemes.all.forEachIndexed { idx, th ->
+                    val sel = idx == thIdx
+                    thInner.addView(TextView(ctx).apply {
+                        text = th.name
+                        textSize = 11f
+                        setTextColor(if (sel && th.accentInt == AndroidColor.parseColor("#FFD000")) AndroidColor.BLACK else AndroidColor.WHITE)
+                        gravity = Gravity.CENTER
+                        setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
+                        background = pillBg(if (sel) th.accentInt else AndroidColor.parseColor("#181A22"), if (sel) th.accentInt else AndroidColor.parseColor("#2B2D3A"), 8f, density)
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            KeyboardPrefs.setThemeIndex(ctx, idx)
+                            cb.onRefreshUi()
+                        }
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (32 * density).toInt()).apply {
+                            marginEnd = (5 * density).toInt()
+                        }
+                    })
+                }
+                thScroll.addView(thInner)
+                list.addView(thScroll)
+            }
+
+            SettingsCategory.LAYOUT -> {
+                addToggle("Dedicated Number Row", "Show 1–0 row above QWERTY keys", KeyboardPrefs.isNumberRowEnabled(ctx), "number_row")
+                list.addView(TextView(ctx).apply {
+                    text = "Keyboard Height & Key Size"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(AndroidColor.parseColor("#B8BCC8"))
+                    setPadding((4 * density).toInt(), (3 * density).toInt(), 0, (4 * density).toInt())
+                })
+                val curSize = cb.getKeyboardSize()
+                val szRow = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt()).apply {
+                        bottomMargin = (6 * density).toInt()
+                    }
+                }
+                for (sz in KeyboardSize.entries) {
+                    val sel = sz == curSize
+                    szRow.addView(TextView(ctx).apply {
+                        text = sz.label
+                        textSize = 11f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(if (sel) AndroidColor.BLACK else AndroidColor.WHITE)
+                        gravity = Gravity.CENTER
+                        background = pillBg(
+                            if (sel) theme.accentInt else AndroidColor.parseColor("#171923"),
+                            if (sel) theme.accentInt else AndroidColor.parseColor("#2B2E3D"),
+                            8f,
+                            density
+                        )
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            KeyboardPrefs.setKeyboardSize(ctx, sz)
+                            cb.onRefreshUi()
+                        }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                            marginEnd = (4 * density).toInt()
+                        }
+                    })
+                }
+                list.addView(szRow)
+
+                list.addView(TextView(ctx).apply {
+                    text = "One-Handed Mode"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(AndroidColor.parseColor("#B8BCC8"))
+                    setPadding((4 * density).toInt(), (2 * density).toInt(), 0, (4 * density).toInt())
+                })
+                val curOne = cb.getOneHandedMode()
+                val ohRow = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt())
+                }
+                for (oh in OneHandedMode.entries) {
+                    val sel = oh == curOne
+                    ohRow.addView(TextView(ctx).apply {
+                        text = oh.label
+                        textSize = 11f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(if (sel) AndroidColor.BLACK else AndroidColor.WHITE)
+                        gravity = Gravity.CENTER
+                        background = pillBg(
+                            if (sel) theme.accentInt else AndroidColor.parseColor("#171923"),
+                            if (sel) theme.accentInt else AndroidColor.parseColor("#2B2E3D"),
+                            8f,
+                            density
+                        )
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            KeyboardPrefs.setOneHandedMode(ctx, oh)
+                            cb.onRefreshUi()
+                        }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                            marginEnd = (4 * density).toInt()
+                        }
+                    })
+                }
+                list.addView(ohRow)
+            }
+        }
+        scroll.addView(list)
+        container.addView(scroll)
+    }
+}

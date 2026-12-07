@@ -616,68 +616,73 @@ object HinglishTranslator {
         "answer" to listOf("आंसर")
     )
 
-    // Autocomplete & Glide Typing Vocabulary (English + Hinglish common words)
+    // Autocomplete & Glide Typing Vocabulary (English + Hinglish + Indian Names)
     private val suggestionVocab: List<String> = listOf(
         "professional", "profile", "profit", "program", "project", "problem", "progress",
         "process", "promise", "protect", "provide", "proper", "probably", "product",
-        "bhai", "bhaiya", "bahut", "badiya", "badhiya", "batao", "bataya", "bhejo", "bheja",
+        "aftab", "aman", "ankit", "arjun", "aditya", "aarti", "ananya", "ayesha", "alag", "apna",
+        "apni", "apne", "aapka", "aapki", "aapke", "aaj", "aao", "aaya", "aayi", "aaye", "abhi",
+        "acha", "achha", "accha", "agar", "andar", "always", "amazing", "answer", "any", "anyone",
+        "bhai", "bhao", "bhaiya", "bhaag", "bhagwan", "bhabhi", "bahut", "bohot", "badiya", "badhiya",
+        "batao", "bataya", "bhejo", "bheja", "behen", "baat", "baatein", "bilkul", "barish", "baarish",
         "birthday", "beautiful", "brother", "believe", "between", "because", "better", "best",
-        "business", "battery", "breakfast", "bright", "black", "blue", "book", "bank",
-        "cat", "call", "camera", "cancel", "change", "channel", "check", "college", "color",
+        "business", "battery", "breakfast", "bright", "black", "blue", "book", "bank", "boy", "busy",
+        "cat", "call", "camera", "cancel", "change", "channel", "check", "college", "color", "colour",
         "come", "coming", "comment", "complete", "computer", "confirm", "connect", "contact",
-        "continue", "control", "cool", "copy", "correct", "could", "create", "cute",
-        "dance", "dark", "data", "date", "default", "delete", "delivery", "design", "detail",
+        "continue", "control", "cool", "copy", "correct", "could", "create", "cute", "chai", "chalo",
+        "dance", "dark", "data", "date", "danish", "default", "delete", "delivery", "design", "detail",
         "different", "dinner", "doctor", "document", "dog", "doing", "done", "dost", "download",
-        "dream", "drive",
+        "dream", "drive", "dil", "din", "duniya", "dheere", "dhanyawad",
         "early", "easy", "edit", "email", "english", "enjoy", "enough", "enter", "evening",
         "every", "everyone", "everything", "exact", "exactly", "example", "excellent", "excuse",
-        "facebook", "family", "fantastic", "fast", "father", "favorite", "feature", "feeling",
+        "facebook", "faisal", "family", "fantastic", "fast", "father", "fatima", "favorite", "feature", "feeling",
         "final", "finally", "find", "fine", "finish", "first", "follow", "food", "forget",
         "forward", "free", "friend", "friends", "funny", "future",
-        "game", "ghar", "girl", "give", "glide", "going", "good", "google", "great", "green", "group",
+        "game", "ghar", "girl", "give", "glide", "going", "good", "google", "great", "green", "group", "galat",
         "haan", "haal", "happy", "have", "heart", "hello", "help", "hindi", "hinglish", "holiday",
-        "home", "hope", "hospital", "hotel", "hour", "house", "how", "humesha",
-        "idea", "important", "india", "information", "inside", "instagram", "install", "internet",
-        "jaldi", "january", "just",
-        "kahan", "kaise", "karna", "karo", "karke", "keep", "keyboard", "khana", "khush", "king",
-        "know", "kuch", "kya", "kyunki",
+        "home", "hope", "hospital", "hotel", "hour", "house", "how", "humesha", "hamesha", "hum", "hamara",
+        "idea", "important", "imran", "india", "information", "inside", "instagram", "install", "internet", "irfan",
+        "jaldi", "january", "just", "jaise", "jana", "jao", "jindagi", "jyada",
+        "kabir", "kahan", "kaise", "karna", "karo", "karke", "keep", "keyboard", "khana", "khush", "king",
+        "kiran", "know", "kuch", "kya", "kyunki", "kal", "kaam", "kabhi",
         "language", "laptop", "late", "later", "learn", "leave", "lekin", "letter", "life", "light",
         "like", "line", "link", "listen", "little", "live", "location", "lock", "login", "long",
         "look", "love", "lovely", "lunch",
         "madam", "main", "make", "manage", "market", "mast", "match", "matlab", "matter",
         "mausam", "maybe", "meeting", "member", "memory", "mere", "meri", "mera", "message",
         "milk", "minute", "miss", "mobile", "moment", "money", "month", "more", "morning",
-        "mother", "movie", "much", "mujhe", "music",
-        "naam", "nahi", "name", "namaste", "natural", "near", "need", "network", "never",
-        "news", "next", "nice", "night", "nothing", "notice", "number",
+        "mother", "movie", "much", "mujhe", "music", "maaf",
+        "naam", "nahi", "nahin", "name", "namaste", "natural", "near", "need", "neha", "network", "never",
+        "news", "next", "nice", "night", "noor", "nothing", "notice", "number",
         "office", "offer", "offline", "okay", "online", "open", "opinion", "option", "order", "other",
-        "paani", "page", "paisa", "paise", "party", "password", "people", "perfect", "person",
-        "phone", "photo", "picture", "pink", "place", "plan", "play", "please", "point", "post",
-        "power", "practice", "present", "price", "print", "private", "public", "pyar",
+        "paani", "pani", "page", "paisa", "paise", "party", "password", "people", "perfect", "person",
+        "phone", "photo", "picture", "pink", "place", "plan", "play", "please", "point", "pooja", "post",
+        "power", "practice", "present", "price", "print", "private", "priya", "public", "pyar", "pyaar",
         "quality", "queen", "question", "quick", "quickly", "quite",
-        "raha", "rahe", "rahi", "rain", "read", "ready", "real", "really", "reason", "receive",
-        "record", "recording", "red", "remember", "reply", "report", "request", "result",
-        "return", "review", "right", "road", "room", "running",
-        "sabhi", "sad", "safe", "sahi", "samajh", "same", "samay", "save", "school", "screen",
-        "screenshot", "search", "second", "select", "send", "service", "setting", "settings",
-        "share", "shop", "short", "should", "show", "shukriya", "simple", "since", "sister",
-        "sleep", "slow", "small", "smart", "smile", "social", "software", "some", "someone",
-        "something", "sometimes", "song", "soon", "sorry", "sound", "special", "speed", "start",
-        "status", "still", "stop", "story", "strong", "student", "study", "style", "subah",
-        "subscribe", "success", "suggest", "suggestion", "super", "support", "sure", "sweet", "system",
+        "raha", "rahe", "rahi", "rahul", "rain", "read", "ready", "real", "really", "reason", "receive",
+        "record", "recording", "red", "rehan", "remember", "reply", "report", "request", "result",
+        "return", "review", "right", "riya", "road", "rohit", "room", "running", "raat", "ruko",
+        "sab", "sabhi", "sad", "safe", "sahi", "salman", "samajh", "same", "sameer", "samay", "sana",
+        "sandeep", "save", "school", "screen", "screenshot", "search", "second", "select", "send",
+        "service", "setting", "settings", "shahrukh", "share", "shop", "short", "should", "show",
+        "shukriya", "simple", "since", "sister", "sleep", "slow", "small", "smart", "smile", "social",
+        "software", "sohail", "some", "someone", "something", "sometimes", "song", "soon", "sorry",
+        "sound", "special", "speed", "start", "status", "still", "stop", "story", "strong", "student",
+        "study", "style", "subah", "subscribe", "success", "suggest", "suggestion", "super", "support",
+        "sure", "sweet", "system",
         "table", "take", "talk", "teacher", "team", "tell", "text", "thank", "thanks", "that",
-        "theek", "their", "them", "then", "there", "these", "they", "thik", "thing", "think",
+        "the", "theek", "their", "them", "then", "there", "these", "they", "thik", "thing", "think",
         "this", "thought", "time", "today", "together", "tomorrow", "tonight", "topic", "total",
-        "touch", "track", "train", "translate", "translation", "travel", "true", "trust", "tumhara",
-        "type", "typing",
+        "touch", "track", "train", "translate", "translation", "travel", "true", "trust", "tum",
+        "tumhara", "type", "typing",
         "under", "understand", "unit", "until", "update", "upload", "useful", "user", "usually",
-        "very", "video", "view", "village", "visit", "voice",
+        "very", "video", "view", "vikas", "village", "visit", "voice",
         "wait", "want", "watch", "water", "weather", "website", "weekend", "welcome", "well",
         "whatsapp", "what", "when", "where", "which", "while", "white", "who", "why", "will",
         "window", "with", "without", "woman", "wonderful", "word", "work", "working", "world",
         "worry", "would", "write", "wrong",
         "yaar", "yahan", "yellow", "yesterday", "your", "youtube", "you",
-        "zaroor", "zindagi", "zone", "zyada"
+        "zaroor", "zindagi", "zone", "zoya", "zyada"
     ).distinct()
 
     private val phraseToEnglish: LinkedHashMap<String, String> = linkedMapOf(
@@ -841,7 +846,7 @@ object HinglishTranslator {
         "hello", "how", "happy", "have", "help", "home", "hindi", "hinglish", "haan", "haal",
         "good", "great", "going", "give", "game", "ghar",
         "are", "and", "about", "app", "always", "acha", "accha",
-        "bhai", "bahut", "best", "badiya", "batao", "birthday", "book", "back",
+        "bhai", "bhao", "bahut", "best", "badiya", "batao", "birthday", "book", "back",
         "call", "cat", "come", "coming", "color", "cool", "copy", "check", "college",
         "dog", "day", "doing", "done", "download", "dost", "dark",
         "english", "every", "everything", "easy", "email", "evening",
@@ -906,49 +911,89 @@ object HinglishTranslator {
 
     /**
      * Decodes a QWERTY swipe/glide letter sequence into top matching words.
+     * Strictly locks to the user's touched start letter and final lifted end letter,
+     * prioritizing corner/dwell pivot letters (so A->F->T->A->B decodes "aftab" instead of pass-through noise).
      */
-    fun decodeGlidePath(rawPath: String, typingMode: TypingMode): List<String> {
+    fun decodeGlidePath(rawPath: String, typingMode: TypingMode, pivotPath: String = ""): List<String> {
         val cleaned = collapseConsecutiveChars(rawPath.lowercase().filter { it in 'a'..'z' })
+        val cleanPivots = collapseConsecutiveChars(pivotPath.lowercase().filter { it in 'a'..'z' })
         if (cleaned.length < 2) return emptyList()
 
         val first = cleaned.first()
         val last = cleaned.last()
 
-        val scored = mutableListOf<Pair<String, Float>>()
-        for (word in suggestionVocab) {
-            if (word.length < 2) continue
-            val dStart = keyDist(first, word.first())
-            val dEnd = keyDist(last, word.last())
-            if (dStart > 1.35f || dEnd > 1.35f) continue
-
-            // Subsequence match allowing small neighbor-key drift
-            var pIdx = 0
-            var matched = 0
-            var totalPenalty = dStart + dEnd
-            for (wCh in word) {
-                var found = false
-                for (searchIdx in pIdx until cleaned.length) {
-                    val dist = keyDist(wCh, cleaned[searchIdx])
-                    if (dist <= 1.25f) {
-                        matched++
-                        totalPenalty += dist * 0.5f
-                        pIdx = searchIdx + 1
-                        found = true
-                        break
-                    }
+        fun scoreVocab(strictStartEnd: Boolean): List<Pair<String, Float>> {
+            val scored = mutableListOf<Pair<String, Float>>()
+            for (word in suggestionVocab) {
+                if (word.length < 2) continue
+                if (strictStartEnd) {
+                    if (word.first() != first || word.last() != last) continue
+                } else {
+                    if (word.first() != first) continue
+                    if (keyDist(last, word.last()) > 1.1f) continue
                 }
-                if (!found) break
-            }
-            if (matched >= (word.length * 0.72f).toInt().coerceAtLeast(2) && matched >= word.length - 1) {
-                val lenDiffPenalty = kotlin.math.abs(word.length - cleaned.length) * 0.25f
-                val coverageBonus = matched.toFloat() / word.length.toFloat() * 3.0f
-                val score = coverageBonus - totalPenalty - lenDiffPenalty
+
+                // Match word characters sequentially along the raw swipe path
+                var pIdx = 0
+                var matched = 0
+                var penalty = 0f
+                for (wCh in word) {
+                    var found = false
+                    for (searchIdx in pIdx until cleaned.length) {
+                        if (cleaned[searchIdx] == wCh) {
+                            matched++
+                            pIdx = searchIdx + 1
+                            found = true
+                            break
+                        }
+                    }
+                    if (!found) {
+                        for (searchIdx in pIdx until cleaned.length) {
+                            val dist = keyDist(wCh, cleaned[searchIdx])
+                            if (dist <= 1.05f) {
+                                matched++
+                                penalty += dist * 0.65f
+                                pIdx = searchIdx + 1
+                                found = true
+                                break
+                            }
+                        }
+                    }
+                    if (!found) break
+                }
+                if (matched < word.length) continue
+
+                // Bonus when the word closely matches detected pivot/corner letters
+                var pivotBonus = 0f
+                if (cleanPivots.length >= 2) {
+                    var pvMatched = 0
+                    var wPos = 0
+                    for (pvCh in cleanPivots) {
+                        for (wi in wPos until word.length) {
+                            if (word[wi] == pvCh) {
+                                pvMatched++
+                                wPos = wi + 1
+                                break
+                            }
+                        }
+                    }
+                    pivotBonus = (pvMatched.toFloat() / cleanPivots.length.toFloat()) * 4.5f
+                    if (word == cleanPivots) pivotBonus += 6.0f
+                }
+
+                val lenDiffPenalty = kotlin.math.abs(word.length - cleanPivots.ifEmpty { cleaned }.length) * 0.35f
+                val score = 5.0f + pivotBonus - penalty - lenDiffPenalty
                 scored.add(word to score)
             }
+            return scored.sortedByDescending { it.second }
         }
 
-        val topWords = scored.sortedByDescending { it.second }.map { it.first }.distinct().take(3)
-        val fallback = if (topWords.isEmpty()) listOf(cleaned) else topWords
+        val strictMatches = scoreVocab(strictStartEnd = true)
+        val allMatches = if (strictMatches.isNotEmpty()) strictMatches else scoreVocab(strictStartEnd = false)
+        val topWords = allMatches.map { it.first }.distinct().take(3)
+
+        val pivotFallback = if (cleanPivots.length >= 2) cleanPivots else "$first$last"
+        val fallback = if (topWords.isEmpty()) listOf(pivotFallback) else topWords
 
         return when (typingMode) {
             TypingMode.HINGLISH_TO_HINDI -> fallback.map { transliterateToHindi(it).primary }.distinct()
@@ -1013,9 +1058,20 @@ object HinglishTranslator {
         "bahut" to listOf("acha", "badiya", "mast")
     )
 
+    private fun matchTypedCase(rawTyped: String, candidate: String): String {
+        if (rawTyped.isEmpty() || candidate.isEmpty()) return candidate
+        return if (rawTyped.all { it.isUpperCase() } && rawTyped.length > 1) {
+            candidate.uppercase()
+        } else if (rawTyped.first().isUpperCase()) {
+            candidate.replaceFirstChar { it.uppercase() }
+        } else {
+            candidate
+        }
+    }
+
     /**
-     * Returns up to 3 distinct suggestions (Left | Center | Right slots) across all typing modes,
-     * triggering immediately from the very first typed character (e.g. 'p' -> please | people | problem).
+     * Returns up to 3 distinct suggestions (Left | Center | Right slots) across all typing modes.
+     * E.g. typing "Bha" -> ["Bha", "Bhai", "Bhao"].
      */
     fun suggestionsForTyping(
         currentWordRaw: String,
@@ -1049,14 +1105,18 @@ object HinglishTranslator {
             TypingMode.HINGLISH_TO_ENGLISH -> {
                 val combined = (clauseWords + word).filter { it.isNotBlank() }.joinToString(" ")
                 val phraseRes = translateHinglishToEnglish(combined).suggestions
-                val prefixSugg = if (autoSuggestionsEnabled) suggestWordCompletions(word, 3) else emptyList()
+                val prefixSugg = if (autoSuggestionsEnabled) suggestWordCompletions(word, 3).map { matchTypedCase(word, it) } else emptyList()
                 (phraseRes + prefixSugg).distinct().take(3)
             }
             TypingMode.ENGLISH -> {
                 if (!autoSuggestionsEnabled) emptyList()
                 else {
-                    val comps = suggestWordCompletions(word, 3)
-                    if (comps.size >= 3) comps else (comps + word).distinct().take(3)
+                    val comps = suggestWordCompletions(word, 3).map { matchTypedCase(word, it) }
+                    if (word.length >= 2) {
+                        (listOf(word) + comps).distinct().take(3)
+                    } else {
+                        (comps + word).distinct().take(3)
+                    }
                 }
             }
         }
