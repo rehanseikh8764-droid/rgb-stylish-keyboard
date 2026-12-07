@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,7 +42,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,8 +72,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainScreen(requestMicOnStart: Boolean = false) {
     val context = LocalContext.current
+    val activity = context as? Activity
 
-    var testText by remember { mutableStateOf("") }
+    var testTextValue by remember { mutableStateOf(TextFieldValue("")) }
     var typingMode by remember { mutableStateOf(KeyboardPrefs.getTypingMode(context)) }
     var currentThemeIndex by remember { mutableStateOf(KeyboardPrefs.getThemeIndex(context)) }
     var currentFontStyle by remember { mutableStateOf(KeyboardPrefs.getFontStyle(context)) }
@@ -77,12 +82,15 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
     var autoSuggestionsEnabled by remember { mutableStateOf(KeyboardPrefs.isAutoSuggestionsEnabled(context)) }
     var autoConvertOnSpace by remember { mutableStateOf(KeyboardPrefs.isAutoConvert(context)) }
     var keyPopupEnabled by remember { mutableStateOf(KeyboardPrefs.isPopupEnabled(context)) }
+    var reflectWaveEnabled by remember { mutableStateOf(KeyboardPrefs.isReflectWaveEnabled(context)) }
+    var borderGlowMode by remember { mutableStateOf(KeyboardPrefs.getBorderGlowMode(context)) }
     var voiceLanguage by remember { mutableStateOf(KeyboardPrefs.getVoiceLanguage(context)) }
 
     var currentWordRaw by remember { mutableStateOf("") }
     val clauseRawWords = remember { mutableStateListOf<String>() }
     var lastCommittedClauseEnglish by remember { mutableStateOf("") }
     var lastCommittedGlideWord by remember { mutableStateOf("") }
+    var previousCommittedWord by remember { mutableStateOf("") }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var hasMicPermission by remember {
@@ -96,7 +104,7 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
 
     val activeTheme = KeyboardThemes.all.getOrElse(currentThemeIndex) { KeyboardThemes.all[0] }
     val gradientBrush = Brush.linearGradient(
-        colors = listOf(Color(0xFF00B0FF), Color(0xFFFF1744), Color(0xFF00FF66))
+        colors = listOf(Color(0xFF0055FF), Color(0xFFFF0018), Color(0xFF00CC22), Color(0xFFFFD000))
     )
 
     fun refreshSuggestions(word: String) {
@@ -104,13 +112,87 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
             currentWordRaw = word,
             clauseWords = clauseRawWords,
             typingMode = typingMode,
-            autoSuggestionsEnabled = autoSuggestionsEnabled
+            autoSuggestionsEnabled = autoSuggestionsEnabled,
+            previousCommittedWord = previousCommittedWord
         )
+    }
+
+    fun insertAtCursor(txt: String) {
+        val t = testTextValue.text
+        val start = testTextValue.selection.min.coerceIn(0, t.length)
+        val end = testTextValue.selection.max.coerceIn(start, t.length)
+        val nextText = t.substring(0, start) + txt + t.substring(end)
+        testTextValue = TextFieldValue(
+            text = nextText,
+            selection = TextRange(start + txt.length)
+        )
+    }
+
+    fun replaceBeforeCursor(expectedSuffix: String, replacement: String) {
+        val t = testTextValue.text
+        val cursor = testTextValue.selection.start.coerceIn(0, t.length)
+        if (expectedSuffix.isNotEmpty() && cursor >= expectedSuffix.length && t.substring(cursor - expectedSuffix.length, cursor) == expectedSuffix) {
+            val prefixStart = cursor - expectedSuffix.length
+            val nextText = t.substring(0, prefixStart) + replacement + t.substring(cursor)
+            testTextValue = TextFieldValue(
+                text = nextText,
+                selection = TextRange(prefixStart + replacement.length)
+            )
+        } else {
+            insertAtCursor(replacement)
+        }
+    }
+
+    fun deleteBeforeCursor(count: Int) {
+        val t = testTextValue.text
+        val start = testTextValue.selection.min.coerceIn(0, t.length)
+        val end = testTextValue.selection.max.coerceIn(start, t.length)
+        if (end > start) {
+            val nextText = t.removeRange(start, end)
+            testTextValue = TextFieldValue(text = nextText, selection = TextRange(start))
+        } else if (start > 0) {
+            val removeStart = (start - count).coerceAtLeast(0)
+            val nextText = t.removeRange(removeStart, start)
+            testTextValue = TextFieldValue(text = nextText, selection = TextRange(removeStart))
+        }
+    }
+
+    fun moveCursorBySteps(dxSteps: Int, dySteps: Int) {
+        val t = testTextValue.text
+        if (t.isEmpty()) return
+        currentWordRaw = ""
+        lastCommittedGlideWord = ""
+        clauseRawWords.clear()
+        lastCommittedClauseEnglish = ""
+
+        var pos = (testTextValue.selection.start + dxSteps).coerceIn(0, t.length)
+        if (dySteps != 0) {
+            val lines = t.split('\n')
+            var lineIdx = 0
+            var offsetInLine = pos
+            var running = 0
+            for (idx in lines.indices) {
+                val len = lines[idx].length
+                if (pos <= running + len) {
+                    lineIdx = idx
+                    offsetInLine = pos - running
+                    break
+                }
+                running += len + 1
+            }
+            val targetLine = (lineIdx + dySteps).coerceIn(0, lines.lastIndex)
+            var targetStart = 0
+            for (idx in 0 until targetLine) {
+                targetStart += lines[idx].length + 1
+            }
+            pos = (targetStart + offsetInLine.coerceAtMost(lines[targetLine].length)).coerceIn(0, t.length)
+        }
+        testTextValue = testTextValue.copy(selection = TextRange(pos))
     }
 
     fun startSpeechRecognition() {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            voiceStatusText = "Speech recognizer unavailable on device"
+            voiceStatusText = "Speech recognizer unavailable"
             return
         }
         try {
@@ -127,7 +209,7 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
                 override fun onEndOfSpeech() { isListeningVoice = false }
                 override fun onError(error: Int) {
                     isListeningVoice = false
-                    voiceStatusText = "Tap 🎤 again (code $error)"
+                    voiceStatusText = "Tap Mic again (code $error)"
                 }
                 override fun onResults(results: Bundle?) {
                     isListeningVoice = false
@@ -138,12 +220,13 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
                             TypingMode.HINGLISH_TO_HINDI -> spoken
                             TypingMode.HINGLISH_TO_ENGLISH -> HinglishTranslator.translateHinglishToEnglish(spoken).primaryTranslation
                         }
-                        testText += "$output "
+                        insertAtCursor("$output ")
+                        previousCommittedWord = spoken.substringAfterLast(' ')
                         currentWordRaw = ""
                         clauseRawWords.clear()
                         lastCommittedClauseEnglish = ""
                         lastCommittedGlideWord = ""
-                        suggestions = emptyList()
+                        refreshSuggestions("")
                     }
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
@@ -159,7 +242,7 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
             recognizer.startListening(intent)
         } catch (e: Exception) {
             isListeningVoice = false
-            voiceStatusText = "Mic unavailable: ${e.message ?: "error"}"
+            voiceStatusText = "Mic unavailable"
         }
     }
 
@@ -173,6 +256,18 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
     LaunchedEffect(requestMicOnStart) {
         if (requestMicOnStart && !hasMicPermission) {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    DisposableEffect(isListeningVoice, activity) {
+        val win = activity?.window
+        if (isListeningVoice) {
+            win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -386,6 +481,47 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
 
                 // Clean Switch Rows
                 AppSettingSwitchRow(
+                    title = "Tap Reflect Wave",
+                    subtitle = "Deep Red → Blue → Green → Yellow wave across key borders",
+                    checked = reflectWaveEnabled,
+                    accentColor = activeTheme.accentColor
+                ) {
+                    reflectWaveEnabled = it
+                    KeyboardPrefs.setReflectWaveEnabled(context, it)
+                }
+
+                Text("Key Border Always-On Color", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (mode in BorderGlowMode.entries) {
+                        val selected = mode == borderGlowMode
+                        val chipColor = Color(mode.previewHex)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) chipColor else Color(0xFF1A1B24))
+                                .border(0.8.dp, if (selected) chipColor else Color(0xFF2C2F3E), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    borderGlowMode = mode
+                                    KeyboardPrefs.setBorderGlowMode(context, mode)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                mode.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected && mode == BorderGlowMode.DEEP_YELLOW) Color.Black else Color.White
+                            )
+                        }
+                    }
+                }
+
+                AppSettingSwitchRow(
                     title = "Glide Typing (Swipe)",
                     subtitle = "Slide across keys to type words fast",
                     checked = glideTypingEnabled,
@@ -397,7 +533,7 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
 
                 AppSettingSwitchRow(
                     title = "Auto-Suggestions",
-                    subtitle = "Prefix suggestions (e.g. proff → professional)",
+                    subtitle = "3-slot suggestions from 1st letter (p → please | people | problem)",
                     checked = autoSuggestionsEnabled,
                     accentColor = activeTheme.accentColor
                 ) {
@@ -425,13 +561,13 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
                     KeyboardPrefs.setPopupEnabled(context, it)
                 }
 
-                // Voice Lang + RGB Theme Selector
+                // Voice Lang + Tap Wave Palette Selector
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("RGB Theme & Voice", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                    Text("Tap Wave Palette & Voice", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -476,23 +612,23 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
                                 th.name,
                                 fontSize = 11.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) Color.Black else Color.White
+                                color = if (selected && th.accentColor == Color(0xFFFFD000)) Color.Black else Color.White
                             )
                         }
                     }
                 }
             }
 
-            // Test Typing Input Box
+            // Test Typing Input Box (supports Spacebar cursor drag & editing)
             OutlinedTextField(
-                value = testText,
-                onValueChange = { testText = it },
+                value = testTextValue,
+                onValueChange = { testTextValue = it },
                 placeholder = {
                     Text(
                         when (typingMode) {
-                            TypingMode.HINGLISH_TO_HINDI -> "Try 'dog', 'cat', 'proff' or swipe across keys..."
-                            TypingMode.HINGLISH_TO_ENGLISH -> "Type Hinglish (e.g. 'kya kar rahe ho') or swipe..."
-                            TypingMode.ENGLISH -> "Type or Glide swipe (try 'proff' → professional)..."
+                            TypingMode.HINGLISH_TO_HINDI -> "Try 'dog', 'cat', 'p' or drag Spacebar to move cursor..."
+                            TypingMode.HINGLISH_TO_ENGLISH -> "Type Hinglish or drag Spacebar to edit cursor..."
+                            TypingMode.ENGLISH -> "Type or Glide swipe (drag Spacebar for cursor)..."
                         },
                         color = Color(0xFF6E7280),
                         fontSize = 12.5.sp
@@ -523,6 +659,7 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
                 clauseRawWords.clear()
                 lastCommittedClauseEnglish = ""
                 lastCommittedGlideWord = ""
+                previousCommittedWord = ""
                 suggestions = emptyList()
             },
             currentThemeIndex = currentThemeIndex,
@@ -555,6 +692,16 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
                 keyPopupEnabled = it
                 KeyboardPrefs.setPopupEnabled(context, it)
             },
+            reflectWaveEnabled = reflectWaveEnabled,
+            onToggleReflectWave = {
+                reflectWaveEnabled = it
+                KeyboardPrefs.setReflectWaveEnabled(context, it)
+            },
+            borderGlowMode = borderGlowMode,
+            onSelectBorderGlowMode = { mode ->
+                borderGlowMode = mode
+                KeyboardPrefs.setBorderGlowMode(context, mode)
+            },
             voiceLanguage = voiceLanguage,
             onToggleVoiceLanguage = {
                 voiceLanguage = if (voiceLanguage == "hi-IN") "en-IN" else "hi-IN"
@@ -577,43 +724,33 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
             suggestions = suggestions,
             onPickSuggestion = { cand ->
                 if (lastCommittedGlideWord.isNotEmpty() && currentWordRaw.isEmpty()) {
-                    if (testText.endsWith(lastCommittedGlideWord)) {
-                        testText = testText.dropLast(lastCommittedGlideWord.length)
-                    }
                     val formatted = if (typingMode == TypingMode.ENGLISH) UnicodeFontUtil.convert(cand, currentFontStyle) else cand
                     val next = "$formatted "
-                    testText += next
+                    replaceBeforeCursor(lastCommittedGlideWord, next)
                     lastCommittedGlideWord = next
-                    suggestions = emptyList()
+                    previousCommittedWord = cand
+                    refreshSuggestions("")
                 } else {
                     when (typingMode) {
                         TypingMode.ENGLISH -> {
                             val styledPrefix = UnicodeFontUtil.convert(currentWordRaw, currentFontStyle)
-                            if (styledPrefix.isNotEmpty() && testText.endsWith(styledPrefix)) {
-                                testText = testText.dropLast(styledPrefix.length)
-                            }
-                            testText += UnicodeFontUtil.convert(cand, currentFontStyle) + " "
+                            replaceBeforeCursor(styledPrefix, UnicodeFontUtil.convert(cand, currentFontStyle) + " ")
+                            previousCommittedWord = cand
                         }
                         TypingMode.HINGLISH_TO_HINDI -> {
-                            if (currentWordRaw.isNotEmpty() && testText.endsWith(currentWordRaw)) {
-                                testText = testText.dropLast(currentWordRaw.length)
-                            }
-                            testText += "$cand "
+                            replaceBeforeCursor(currentWordRaw, "$cand ")
+                            previousCommittedWord = currentWordRaw
                         }
                         TypingMode.HINGLISH_TO_ENGLISH -> {
-                            if (currentWordRaw.isNotEmpty() && testText.endsWith(currentWordRaw)) {
-                                testText = testText.dropLast(currentWordRaw.length)
-                            }
-                            if (lastCommittedClauseEnglish.isNotEmpty() && testText.endsWith(lastCommittedClauseEnglish)) {
-                                testText = testText.dropLast(lastCommittedClauseEnglish.length)
-                            }
+                            replaceBeforeCursor(currentWordRaw, "")
                             val nextCommitted = "$cand "
-                            testText += nextCommitted
+                            replaceBeforeCursor(lastCommittedClauseEnglish, nextCommitted)
                             lastCommittedClauseEnglish = nextCommitted
+                            previousCommittedWord = cand
                         }
                     }
                     currentWordRaw = ""
-                    suggestions = emptyList()
+                    refreshSuggestions("")
                 }
             },
             onCharPressed = { ch, isLetter ->
@@ -623,16 +760,17 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
                     if (ch in listOf(".", "!", "?", ",")) {
                         clauseRawWords.clear()
                         lastCommittedClauseEnglish = ""
+                        previousCommittedWord = ""
                     }
-                    testText += UnicodeFontUtil.convert(ch, currentFontStyle)
+                    insertAtCursor(UnicodeFontUtil.convert(ch, currentFontStyle))
                     suggestions = emptyList()
                 } else if (typingMode == TypingMode.ENGLISH) {
                     currentWordRaw += ch
-                    testText += UnicodeFontUtil.convert(ch, currentFontStyle)
+                    insertAtCursor(UnicodeFontUtil.convert(ch, currentFontStyle))
                     refreshSuggestions(currentWordRaw)
                 } else {
                     currentWordRaw += ch
-                    testText += ch
+                    insertAtCursor(ch)
                     refreshSuggestions(currentWordRaw)
                 }
             },
@@ -641,67 +779,66 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
                 currentWordRaw = ""
                 val formatted = if (typingMode == TypingMode.ENGLISH) UnicodeFontUtil.convert(best, currentFontStyle) else best
                 val committed = "$formatted "
-                testText += committed
+                insertAtCursor(committed)
                 lastCommittedGlideWord = committed
+                previousCommittedWord = best
                 suggestions = candidates
             },
             onSpacePressed = {
                 lastCommittedGlideWord = ""
                 val word = currentWordRaw
                 if (word.isEmpty() || !autoConvertOnSpace || typingMode == TypingMode.ENGLISH) {
-                    testText += " "
+                    insertAtCursor(" ")
+                    if (word.isNotEmpty()) previousCommittedWord = word
                     currentWordRaw = ""
-                    suggestions = emptyList()
+                    refreshSuggestions("")
                 } else {
-                    if (testText.endsWith(word)) {
-                        testText = testText.dropLast(word.length)
-                    }
                     when (typingMode) {
                         TypingMode.HINGLISH_TO_HINDI -> {
                             val hindi = HinglishTranslator.transliterateToHindi(word).primary
-                            testText += "$hindi "
+                            replaceBeforeCursor(word, "$hindi ")
                         }
                         TypingMode.HINGLISH_TO_ENGLISH -> {
+                            replaceBeforeCursor(word, "")
                             clauseRawWords.add(word)
                             val eng = HinglishTranslator.translateHinglishToEnglish(clauseRawWords.joinToString(" ")).primaryTranslation
-                            if (lastCommittedClauseEnglish.isNotEmpty() && testText.endsWith(lastCommittedClauseEnglish)) {
-                                testText = testText.dropLast(lastCommittedClauseEnglish.length)
-                            }
                             val committed = "$eng "
-                            testText += committed
+                            replaceBeforeCursor(lastCommittedClauseEnglish, committed)
                             lastCommittedClauseEnglish = committed
                         }
                         TypingMode.ENGLISH -> Unit
                     }
+                    previousCommittedWord = word
                     currentWordRaw = ""
-                    suggestions = emptyList()
+                    refreshSuggestions("")
                 }
+            },
+            onMoveCursor = { dxSteps, dySteps ->
+                moveCursorBySteps(dxSteps, dySteps)
             },
             onPunctuationPressed = { punct ->
                 lastCommittedGlideWord = ""
                 val word = currentWordRaw
                 if (word.isNotEmpty() && autoConvertOnSpace && typingMode != TypingMode.ENGLISH) {
-                    if (testText.endsWith(word)) {
-                        testText = testText.dropLast(word.length)
-                    }
                     when (typingMode) {
-                        TypingMode.HINGLISH_TO_HINDI -> testText += HinglishTranslator.transliterateToHindi(word).primary + punct
+                        TypingMode.HINGLISH_TO_HINDI -> {
+                            replaceBeforeCursor(word, HinglishTranslator.transliterateToHindi(word).primary + punct)
+                        }
                         TypingMode.HINGLISH_TO_ENGLISH -> {
+                            replaceBeforeCursor(word, "")
                             clauseRawWords.add(word)
                             val eng = HinglishTranslator.translateHinglishToEnglish(clauseRawWords.joinToString(" ")).primaryTranslation
-                            if (lastCommittedClauseEnglish.isNotEmpty() && testText.endsWith(lastCommittedClauseEnglish)) {
-                                testText = testText.dropLast(lastCommittedClauseEnglish.length)
-                            }
-                            testText += eng + punct
+                            replaceBeforeCursor(lastCommittedClauseEnglish, eng + punct)
                         }
                         TypingMode.ENGLISH -> Unit
                     }
                 } else {
-                    testText += punct
+                    insertAtCursor(punct)
                 }
                 currentWordRaw = ""
                 clauseRawWords.clear()
                 lastCommittedClauseEnglish = ""
+                previousCommittedWord = ""
                 suggestions = emptyList()
             },
             onBackspace = {
@@ -710,52 +847,50 @@ fun MainScreen(requestMicOnStart: Boolean = false) {
                     if (typingMode == TypingMode.ENGLISH) {
                         val dropCount = UnicodeFontUtil.convert(currentWordRaw.last().toString(), currentFontStyle).length
                         currentWordRaw = currentWordRaw.dropLast(1)
-                        if (testText.length >= dropCount) testText = testText.dropLast(dropCount)
+                        deleteBeforeCursor(dropCount)
                         refreshSuggestions(currentWordRaw)
                     } else {
                         currentWordRaw = currentWordRaw.dropLast(1)
-                        if (testText.isNotEmpty()) testText = testText.dropLast(1)
+                        deleteBeforeCursor(1)
                         refreshSuggestions(currentWordRaw)
                     }
                 } else {
                     clauseRawWords.clear()
                     lastCommittedClauseEnglish = ""
-                    if (testText.isNotEmpty()) testText = testText.dropLast(1)
+                    deleteBeforeCursor(1)
                 }
             },
             onEnter = {
                 lastCommittedGlideWord = ""
                 val word = currentWordRaw
                 if (word.isNotEmpty() && autoConvertOnSpace && typingMode != TypingMode.ENGLISH) {
-                    if (testText.endsWith(word)) {
-                        testText = testText.dropLast(word.length)
-                    }
                     when (typingMode) {
-                        TypingMode.HINGLISH_TO_HINDI -> testText += HinglishTranslator.transliterateToHindi(word).primary
+                        TypingMode.HINGLISH_TO_HINDI -> {
+                            replaceBeforeCursor(word, HinglishTranslator.transliterateToHindi(word).primary)
+                        }
                         TypingMode.HINGLISH_TO_ENGLISH -> {
+                            replaceBeforeCursor(word, "")
                             clauseRawWords.add(word)
                             val eng = HinglishTranslator.translateHinglishToEnglish(clauseRawWords.joinToString(" ")).primaryTranslation
-                            if (lastCommittedClauseEnglish.isNotEmpty() && testText.endsWith(lastCommittedClauseEnglish)) {
-                                testText = testText.dropLast(lastCommittedClauseEnglish.length)
-                            }
-                            testText += eng
+                            replaceBeforeCursor(lastCommittedClauseEnglish, eng)
                         }
                         TypingMode.ENGLISH -> Unit
                     }
                 }
-                testText += "\n"
+                insertAtCursor("\n")
                 currentWordRaw = ""
                 clauseRawWords.clear()
                 lastCommittedClauseEnglish = ""
+                previousCommittedWord = ""
                 suggestions = emptyList()
             },
             onDirectTextInsert = { txt ->
                 currentWordRaw = ""
                 lastCommittedGlideWord = ""
                 suggestions = emptyList()
-                testText += txt
+                insertAtCursor(txt)
             },
-            currentText = testText
+            currentText = testTextValue.text
         )
     }
 }

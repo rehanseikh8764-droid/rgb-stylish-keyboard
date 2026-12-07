@@ -835,15 +835,43 @@ object HinglishTranslator {
         return sb.toString()
     }
 
+    private val commonPriorityWords: List<String> = listOf(
+        "the", "to", "thank", "thanks", "time", "today", "tomorrow", "that", "this", "theek",
+        "please", "people", "problem", "phone", "photo", "plan", "play", "pro", "professional", "profile", "profit",
+        "hello", "how", "happy", "have", "help", "home", "hindi", "hinglish", "haan", "haal",
+        "good", "great", "going", "give", "game", "ghar",
+        "are", "and", "about", "app", "always", "acha", "accha",
+        "bhai", "bahut", "best", "badiya", "batao", "birthday", "book", "back",
+        "call", "cat", "come", "coming", "color", "cool", "copy", "check", "college",
+        "dog", "day", "doing", "done", "download", "dost", "dark",
+        "english", "every", "everything", "easy", "email", "evening",
+        "fast", "fine", "friend", "friends", "family", "free", "food",
+        "i", "is", "in", "it", "india", "important", "instagram",
+        "just", "jaldi", "job",
+        "kya", "kaise", "karo", "karna", "keep", "keyboard", "know", "kuch",
+        "like", "love", "life", "light", "look", "late", "letter", "language",
+        "main", "make", "mast", "message", "mobile", "money", "morning", "more", "music",
+        "name", "nahi", "nice", "night", "new", "next", "number", "nothing",
+        "ok", "okay", "online", "office", "open", "order",
+        "right", "ready", "really", "reply", "red", "room",
+        "send", "sorry", "sure", "sahi", "setting", "settings", "share", "smart", "soon", "super",
+        "update", "understand", "upload", "use", "useful",
+        "very", "video", "voice", "visit",
+        "what", "when", "where", "why", "will", "work", "world", "welcome", "whatsapp",
+        "you", "your", "yes", "yaar", "yesterday", "youtube",
+        "zaroor", "zindagi", "zyada"
+    )
+
     /**
      * Returns prefix & typo-tolerant auto-suggestions for any partial word.
-     * E.g. "proff" -> ["professional", "profile", "profit"]
+     * E.g. "p" -> ["please", "people", "problem"], "proff" -> ["professional", "profile", "profit"]
      */
     fun suggestWordCompletions(prefix: String, limit: Int = 3): List<String> {
         val lower = prefix.trim().lowercase()
         if (lower.isEmpty()) return emptyList()
 
-        val exactStarts = suggestionVocab.filter { it.startsWith(lower) && it != lower }
+        val priorityStarts = commonPriorityWords.filter { it.startsWith(lower) && it != lower }
+        val exactStarts = (priorityStarts + suggestionVocab.filter { it.startsWith(lower) && it != lower }).distinct()
         if (exactStarts.size >= limit) {
             return exactStarts.take(limit)
         }
@@ -967,33 +995,68 @@ object HinglishTranslator {
         return HindiCandidates(primary, candidates)
     }
 
+    private val starterEnglish = listOf("Hello", "Please", "Thank you")
+    private val starterHindi = listOf("क्या", "भाई", "हाँ")
+    private val starterHinglishToEng = listOf("How are you?", "I am fine", "Please")
+
+    private val nextWordEnglishMap: Map<String, List<String>> = mapOf(
+        "how" to listOf("are", "is", "much"),
+        "what" to listOf("is", "are", "about"),
+        "i" to listOf("am", "will", "have"),
+        "you" to listOf("are", "can", "have"),
+        "good" to listOf("morning", "night", "work"),
+        "thank" to listOf("you", "you so much", "god"),
+        "please" to listOf("send", "check", "update"),
+        "happy" to listOf("birthday", "day", "weekend"),
+        "kya" to listOf("haal", "kar", "hua"),
+        "main" to listOf("theek", "ghar", "aa"),
+        "bahut" to listOf("acha", "badiya", "mast")
+    )
+
     /**
-     * Suggests bar chips for all typing modes including prefix autocomplete.
+     * Returns up to 3 distinct suggestions (Left | Center | Right slots) across all typing modes,
+     * triggering immediately from the very first typed character (e.g. 'p' -> please | people | problem).
      */
     fun suggestionsForTyping(
         currentWordRaw: String,
         clauseWords: List<String>,
         typingMode: TypingMode,
-        autoSuggestionsEnabled: Boolean
+        autoSuggestionsEnabled: Boolean,
+        previousCommittedWord: String = ""
     ): List<String> {
         val word = currentWordRaw.trim()
-        if (word.isEmpty()) return emptyList()
+        if (word.isEmpty()) {
+            if (!autoSuggestionsEnabled) return emptyList()
+            val prevKey = previousCommittedWord.trim().lowercase()
+            val contextNext = nextWordEnglishMap[prevKey]
+            return when (typingMode) {
+                TypingMode.ENGLISH -> contextNext ?: starterEnglish
+                TypingMode.HINGLISH_TO_HINDI -> {
+                    contextNext?.map { transliterateToHindi(it).primary } ?: starterHindi
+                }
+                TypingMode.HINGLISH_TO_ENGLISH -> starterHinglishToEng
+            }
+        }
 
         return when (typingMode) {
             TypingMode.HINGLISH_TO_HINDI -> {
-                transliterateToHindi(word, includeCompletions = autoSuggestionsEnabled).alternatives.take(3)
+                val base = transliterateToHindi(word, includeCompletions = autoSuggestionsEnabled).alternatives
+                val extra = if (autoSuggestionsEnabled && base.size < 3) {
+                    suggestWordCompletions(word, 4).map { transliterateToHindi(it).primary }
+                } else emptyList()
+                (base + extra).distinct().take(3)
             }
             TypingMode.HINGLISH_TO_ENGLISH -> {
                 val combined = (clauseWords + word).filter { it.isNotBlank() }.joinToString(" ")
                 val phraseRes = translateHinglishToEnglish(combined).suggestions
-                val prefixSugg = if (autoSuggestionsEnabled && word.length >= 2) suggestWordCompletions(word, 1) else emptyList()
+                val prefixSugg = if (autoSuggestionsEnabled) suggestWordCompletions(word, 3) else emptyList()
                 (phraseRes + prefixSugg).distinct().take(3)
             }
             TypingMode.ENGLISH -> {
-                if (!autoSuggestionsEnabled || word.length < 2) emptyList()
+                if (!autoSuggestionsEnabled) emptyList()
                 else {
-                    val comps = suggestWordCompletions(word, 2)
-                    (comps + word).distinct().take(3)
+                    val comps = suggestWordCompletions(word, 3)
+                    if (comps.size >= 3) comps else (comps + word).distinct().take(3)
                 }
             }
         }

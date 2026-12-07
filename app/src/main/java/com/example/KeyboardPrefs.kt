@@ -6,9 +6,18 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.ui.graphics.Color
 
 enum class TypingMode(val label: String, val shortBadge: String, val subtitle: String) {
-    HINGLISH_TO_HINDI("abc → हिंदी", "अ", "Hinglish type -> Correct Hindi"),
+    HINGLISH_TO_HINDI("abc → हिंदी", "अ", "Hinglish type -> Exact Hindi"),
     HINGLISH_TO_ENGLISH("Hinglish → English", "⇄", "Hinglish type -> Pure English"),
     ENGLISH("English", "EN", "English + Stylish Fonts")
+}
+
+enum class BorderGlowMode(val label: String, val previewHex: Long) {
+    OFF("Off", 0xFF2B2E3D),
+    RAINBOW("Rainbow", 0xFFFF0033),
+    DEEP_RED("Deep Red", 0xFFE50014),
+    DEEP_BLUE("Deep Blue", 0xFF0055FF),
+    DEEP_GREEN("Deep Green", 0xFF00C820),
+    DEEP_YELLOW("Deep Yellow", 0xFFFFD000)
 }
 
 data class RgbThemeSpec(
@@ -22,105 +31,91 @@ data class RgbThemeSpec(
 }
 
 object KeyboardThemes {
+    // 100% Deep Saturated colors (ZERO white, ZERO pastel washed-out tones)
     val sequentialCyclePalettesInt: Array<IntArray> = arrayOf(
-        // 1st tap: Vivid Blue
+        // Tap 1: Deep Saturated Red
         intArrayOf(
-            AndroidColor.parseColor("#007BFF"),
-            AndroidColor.parseColor("#00B0FF"),
-            AndroidColor.parseColor("#00E5FF")
+            AndroidColor.parseColor("#B70000"),
+            AndroidColor.parseColor("#FF0018"),
+            AndroidColor.parseColor("#D50000")
         ),
-        // 2nd tap: Vivid Red
+        // Tap 2: Deep Saturated Blue
         intArrayOf(
-            AndroidColor.parseColor("#FF1744"),
-            AndroidColor.parseColor("#FF2A6D"),
-            AndroidColor.parseColor("#FF5252")
+            AndroidColor.parseColor("#0022CC"),
+            AndroidColor.parseColor("#0055FF"),
+            AndroidColor.parseColor("#0099FF")
         ),
-        // 3rd tap: Vivid Green
+        // Tap 3: Deep Saturated Green
         intArrayOf(
-            AndroidColor.parseColor("#00C853"),
-            AndroidColor.parseColor("#00FF66"),
-            AndroidColor.parseColor("#69F0AE")
+            AndroidColor.parseColor("#008F11"),
+            AndroidColor.parseColor("#00CC22"),
+            AndroidColor.parseColor("#00E639")
+        ),
+        // Tap 4: Deep Saturated Yellow
+        intArrayOf(
+            AndroidColor.parseColor("#E68A00"),
+            AndroidColor.parseColor("#FFD000"),
+            AndroidColor.parseColor("#FFAA00")
         )
+    )
+
+    val deepRainbowInt: IntArray = intArrayOf(
+        AndroidColor.parseColor("#FF0018"),
+        AndroidColor.parseColor("#FF6D00"),
+        AndroidColor.parseColor("#FFD000"),
+        AndroidColor.parseColor("#00CC22"),
+        AndroidColor.parseColor("#0055FF"),
+        AndroidColor.parseColor("#9D00FF"),
+        AndroidColor.parseColor("#FF0018")
     )
 
     val all: List<RgbThemeSpec> = listOf(
         RgbThemeSpec(
-            name = "RGB Cycle (B→R→G)",
-            accentInt = AndroidColor.parseColor("#00E5FF"),
-            waveColorsInt = intArrayOf(
-                AndroidColor.parseColor("#00B0FF"),
-                AndroidColor.parseColor("#FF1744"),
-                AndroidColor.parseColor("#00FF66"),
-                AndroidColor.parseColor("#2979FF"),
-                AndroidColor.parseColor("#FF2A6D"),
-                AndroidColor.parseColor("#00E676")
-            ),
+            name = "RGB Cycle (R→B→G→Y)",
+            accentInt = AndroidColor.parseColor("#0066FF"),
+            waveColorsInt = deepRainbowInt,
             isSequentialCycle = true
         ),
         RgbThemeSpec(
-            name = "Rainbow Wave",
-            accentInt = AndroidColor.parseColor("#FF2A6D"),
-            waveColorsInt = intArrayOf(
-                AndroidColor.parseColor("#FF2A6D"),
-                AndroidColor.parseColor("#FF7A00"),
-                AndroidColor.parseColor("#FFE600"),
-                AndroidColor.parseColor("#00FF87"),
-                AndroidColor.parseColor("#00E5FF"),
-                AndroidColor.parseColor("#3D5AFE"),
-                AndroidColor.parseColor("#B5179E")
-            ),
+            name = "Deep Rainbow",
+            accentInt = AndroidColor.parseColor("#FF0018"),
+            waveColorsInt = deepRainbowInt,
             isSequentialCycle = true
         ),
         RgbThemeSpec(
-            name = "Neon Pink",
-            accentInt = AndroidColor.parseColor("#FF2A6D"),
-            waveColorsInt = intArrayOf(
-                AndroidColor.parseColor("#FF2A6D"),
-                AndroidColor.parseColor("#FF5CA8"),
-                AndroidColor.parseColor("#FF99CC"),
-                AndroidColor.parseColor("#D500F9"),
-                AndroidColor.parseColor("#AA00FF")
-            )
+            name = "Deep Red",
+            accentInt = AndroidColor.parseColor("#FF0018"),
+            waveColorsInt = sequentialCyclePalettesInt[0]
         ),
         RgbThemeSpec(
-            name = "Cyber Blue",
-            accentInt = AndroidColor.parseColor("#00E5FF"),
-            waveColorsInt = intArrayOf(
-                AndroidColor.parseColor("#00E5FF"),
-                AndroidColor.parseColor("#29B6F6"),
-                AndroidColor.parseColor("#00B0FF"),
-                AndroidColor.parseColor("#00FFCC"),
-                AndroidColor.parseColor("#3D5AFE")
-            )
+            name = "Deep Blue",
+            accentInt = AndroidColor.parseColor("#0055FF"),
+            waveColorsInt = sequentialCyclePalettesInt[1]
         ),
         RgbThemeSpec(
-            name = "Gold",
-            accentInt = AndroidColor.parseColor("#FFD740"),
-            waveColorsInt = intArrayOf(
-                AndroidColor.parseColor("#FFD740"),
-                AndroidColor.parseColor("#FFAB00"),
-                AndroidColor.parseColor("#FFE57F"),
-                AndroidColor.parseColor("#FF9100"),
-                AndroidColor.parseColor("#FFD740")
-            )
+            name = "Deep Green",
+            accentInt = AndroidColor.parseColor("#00CC22"),
+            waveColorsInt = sequentialCyclePalettesInt[2]
         ),
         RgbThemeSpec(
-            name = "Matrix Green",
-            accentInt = AndroidColor.parseColor("#00FF87"),
-            waveColorsInt = intArrayOf(
-                AndroidColor.parseColor("#00FF87"),
-                AndroidColor.parseColor("#69F0AE"),
-                AndroidColor.parseColor("#00E676"),
-                AndroidColor.parseColor("#B9F6CA"),
-                AndroidColor.parseColor("#00C853")
-            )
+            name = "Deep Yellow",
+            accentInt = AndroidColor.parseColor("#FFD000"),
+            waveColorsInt = sequentialCyclePalettesInt[3]
         )
     )
 
-    fun nextTapWaveColorsInt(themeIndex: Int, tapIndex: Int): IntArray {
+    fun nextTapWaveColorsInt(themeIndex: Int, tapIndex: Int, isRapidMultiTap: Boolean = false): IntArray {
         val spec = all.getOrElse(themeIndex) { all[0] }
         return if (spec.isSequentialCycle) {
-            sequentialCyclePalettesInt[tapIndex % sequentialCyclePalettesInt.size]
+            if (isRapidMultiTap) {
+                // Shift rainbow bands slightly per rapid tap so fast typing produces vibrant moving rainbow rings
+                val shift = tapIndex % (deepRainbowInt.size - 1)
+                IntArray(deepRainbowInt.size) { i ->
+                    deepRainbowInt[(i + shift) % (deepRainbowInt.size - 1)]
+                }
+            } else {
+                sequentialCyclePalettesInt[tapIndex % sequentialCyclePalettesInt.size]
+            }
         } else {
             spec.waveColorsInt
         }
@@ -129,13 +124,25 @@ object KeyboardThemes {
     fun nextTapAccentInt(themeIndex: Int, tapIndex: Int): Int {
         val spec = all.getOrElse(themeIndex) { all[0] }
         return if (spec.isSequentialCycle) {
-            when (tapIndex % 3) {
-                0 -> AndroidColor.parseColor("#00B0FF")
-                1 -> AndroidColor.parseColor("#FF2A6D")
-                else -> AndroidColor.parseColor("#00FF66")
+            when (tapIndex % 4) {
+                0 -> AndroidColor.parseColor("#FF0018")
+                1 -> AndroidColor.parseColor("#0055FF")
+                2 -> AndroidColor.parseColor("#00CC22")
+                else -> AndroidColor.parseColor("#FFD000")
             }
         } else {
             spec.accentInt
+        }
+    }
+
+    fun borderColorsForMode(mode: BorderGlowMode): IntArray {
+        return when (mode) {
+            BorderGlowMode.OFF -> IntArray(0)
+            BorderGlowMode.RAINBOW -> deepRainbowInt
+            BorderGlowMode.DEEP_RED -> sequentialCyclePalettesInt[0]
+            BorderGlowMode.DEEP_BLUE -> sequentialCyclePalettesInt[1]
+            BorderGlowMode.DEEP_GREEN -> sequentialCyclePalettesInt[2]
+            BorderGlowMode.DEEP_YELLOW -> sequentialCyclePalettesInt[3]
         }
     }
 }
@@ -150,6 +157,8 @@ object KeyboardPrefs {
     const val KEY_VOICE_LANG = "voice_lang"
     const val KEY_GLIDE_TYPING = "glide_typing_enabled"
     const val KEY_AUTO_SUGGESTIONS = "auto_suggestions_enabled"
+    const val KEY_REFLECT_WAVE = "reflect_wave_enabled"
+    const val KEY_BORDER_GLOW_MODE = "border_glow_mode"
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -213,5 +222,21 @@ object KeyboardPrefs {
 
     fun setAutoSuggestionsEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO_SUGGESTIONS, enabled).apply()
+    }
+
+    fun isReflectWaveEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_REFLECT_WAVE, true)
+
+    fun setReflectWaveEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_REFLECT_WAVE, enabled).apply()
+    }
+
+    fun getBorderGlowMode(context: Context): BorderGlowMode {
+        val raw = prefs(context).getString(KEY_BORDER_GLOW_MODE, BorderGlowMode.RAINBOW.name)
+        return BorderGlowMode.entries.firstOrNull { it.name == raw } ?: BorderGlowMode.RAINBOW
+    }
+
+    fun setBorderGlowMode(context: Context, mode: BorderGlowMode) {
+        prefs(context).edit().putString(KEY_BORDER_GLOW_MODE, mode.name).apply()
     }
 }

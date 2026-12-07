@@ -3,19 +3,22 @@ package com.example
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,6 +52,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -92,6 +96,10 @@ fun InteractiveRgbKeyboardPreview(
     onToggleAutoConvert: (Boolean) -> Unit,
     keyPopupEnabled: Boolean,
     onToggleKeyPopup: (Boolean) -> Unit,
+    reflectWaveEnabled: Boolean,
+    onToggleReflectWave: (Boolean) -> Unit,
+    borderGlowMode: BorderGlowMode,
+    onSelectBorderGlowMode: (BorderGlowMode) -> Unit,
     voiceLanguage: String,
     onToggleVoiceLanguage: () -> Unit,
     isListeningVoice: Boolean,
@@ -102,6 +110,7 @@ fun InteractiveRgbKeyboardPreview(
     onCharPressed: (String, Boolean) -> Unit,
     onGlideWordCommitted: (List<String>) -> Unit,
     onSpacePressed: () -> Unit,
+    onMoveCursor: (Int, Int) -> Unit,
     onPunctuationPressed: (String) -> Unit,
     onBackspace: () -> Unit,
     onEnter: () -> Unit,
@@ -127,6 +136,7 @@ fun InteractiveRgbKeyboardPreview(
     var frameTimeNanos by remember { mutableStateOf(0L) }
     var nextWaveId by remember { mutableStateOf(0L) }
     var tapColorCounter by remember { mutableStateOf(0) }
+    var lastTapTimeMs by remember { mutableStateOf(0L) }
 
     var pressedKeyLabel by remember { mutableStateOf<String?>(null) }
     var pressedKeyRect by remember { mutableStateOf<Rect?>(null) }
@@ -135,16 +145,16 @@ fun InteractiveRgbKeyboardPreview(
     var copyLabel by remember { mutableStateOf("✂ Copy") }
     val clipHistory = remember { mutableStateListOf<String>() }
 
-    // Slower wave speed & thinner borders per user request
-    val waveDurationNanos = 2_600_000_000L
-    val ambientCycleNanos = 11_500_000_000L
+    // Slower wave reflection, crisp thin borders, ZERO white additive blowout
+    val waveDurationNanos = 2_850_000_000L
+    val ambientCycleNanos = 12_000_000_000L
     val trailLifetimeNanos = 520_000_000L
-    val bandWidthPx = with(density) { 220.dp.toPx() }
+    val bandWidthPx = with(density) { 225.dp.toPx() }
     val cornerRadiusPx = with(density) { 8.dp.toPx() }
-    val borderStrokePx = with(density) { 0.90.dp.toPx() }
-    val ambientBorderStrokePx = with(density) { 0.65.dp.toPx() }
-    val glowStrokePx = with(density) { 1.65.dp.toPx() }
-    val swipeSlopPx = with(density) { 22.dp.toPx() }
+    val borderStrokePx = with(density) { 0.85.dp.toPx() }
+    val ambientBorderStrokePx = with(density) { 0.80.dp.toPx() }
+    val glowStrokePx = with(density) { 1.55.dp.toPx() }
+    val swipeSlopPx = with(density) { 28.dp.toPx() }
 
     fun syncClipboardHistory() {
         try {
@@ -185,22 +195,22 @@ fun InteractiveRgbKeyboardPreview(
     }
 
     fun spawnSequentialWave(center: Offset): Color {
+        val nowMs = SystemClock.uptimeMillis()
+        val isRapidMultiTap = (nowMs - lastTapTimeMs) < 380L
+        lastTapTimeMs = nowMs
+
         val idx = tapColorCounter++
-        val colors = KeyboardThemes.nextTapWaveColorsInt(currentThemeIndex, idx).map { Color(it) }
+        val colors = KeyboardThemes.nextTapWaveColorsInt(currentThemeIndex, idx, isRapidMultiTap).map { Color(it) }
         val accent = Color(KeyboardThemes.nextTapAccentInt(currentThemeIndex, idx))
-        val now = System.nanoTime()
-        frameTimeNanos = now
-        waves.add(ActiveRgbWave(nextWaveId++, center, now, colors, accent))
-        if (waves.size > 16) {
-            waves.removeAt(0)
+        if (reflectWaveEnabled) {
+            val now = System.nanoTime()
+            frameTimeNanos = now
+            waves.add(ActiveRgbWave(nextWaveId++, center, now, colors, accent))
+            if (waves.size > 16) {
+                waves.removeAt(0)
+            }
         }
         return accent
-    }
-
-    fun triggerCenterWave() {
-        keyboardCoords?.size?.let { s ->
-            spawnSequentialWave(Offset(s.width / 2f, s.height * 0.6f))
-        }
     }
 
     fun findLetterAt(pos: Offset): Pair<String, Rect>? {
@@ -238,7 +248,6 @@ fun InteractiveRgbKeyboardPreview(
                             .background(Color(0xFF161820))
                             .border(0.75.dp, Color(0xFF262834), RoundedCornerShape(8.dp))
                             .clickable {
-                                triggerCenterWave()
                                 panelMode = PreviewPanelMode.DASHBOARD
                             }
                             .testTag("kb_grid_menu_button"),
@@ -253,7 +262,7 @@ fun InteractiveRgbKeyboardPreview(
                             .height(34.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isListeningVoice || !voiceStatusText.isNullOrEmpty()) {
+                        if (!voiceStatusText.isNullOrEmpty() && !isListeningVoice) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -261,15 +270,16 @@ fun InteractiveRgbKeyboardPreview(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (isListeningVoice) "🎙 Listening... Speak now" else (voiceStatusText ?: ""),
-                                    fontSize = 12.sp,
-                                    color = if (isListeningVoice) Color(0xFFFF5252) else activeTheme.accentColor,
+                                    text = voiceStatusText,
+                                    fontSize = 11.5.sp,
+                                    color = activeTheme.accentColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         } else if (suggestions.isNotEmpty()) {
-                            for (idx in suggestions.indices) {
+                            for (idx in 0 until 3) {
+                                val cand = suggestions.getOrNull(idx)
                                 if (idx > 0) {
                                     Box(
                                         modifier = Modifier
@@ -282,15 +292,15 @@ fun InteractiveRgbKeyboardPreview(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .clickable {
-                                            triggerCenterWave()
-                                            onPickSuggestion(suggestions[idx])
-                                        }
+                                        .then(
+                                            if (cand != null) Modifier.clickable { onPickSuggestion(cand) }
+                                            else Modifier
+                                        )
                                         .padding(horizontal = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = suggestions[idx],
+                                        text = cand ?: "",
                                         fontSize = 13.5.sp,
                                         fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Normal,
                                         color = if (idx == 0) activeTheme.accentColor else Color.White,
@@ -308,7 +318,6 @@ fun InteractiveRgbKeyboardPreview(
                                     .background(Color(0xFF161820))
                                     .border(0.75.dp, Color(0xFF262834), RoundedCornerShape(8.dp))
                                     .clickable {
-                                        triggerCenterWave()
                                         val all = TypingMode.entries
                                         onSelectTypingMode(all[(all.indexOf(typingMode) + 1) % all.size])
                                     }
@@ -369,28 +378,31 @@ fun InteractiveRgbKeyboardPreview(
                         }
                     }
 
+                    // Non-Emoji Vector Microphone Button (NO RGB Glow, NO Tap Wave)
                     Box(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(if (isListeningVoice) Color(0xFFFF1744) else Color(0xFF222530))
+                            .background(if (isListeningVoice) Color(0xFFE50014) else Color(0xFF222530))
                             .border(
-                                1.dp,
-                                if (isListeningVoice) Color(0xFFFF5252) else Color(0xFF35394A),
+                                1.2.dp,
+                                if (isListeningVoice) Color(0xFFFF2A40) else Color(0xFF35394A),
                                 CircleShape
                             )
-                            .clickable {
-                                triggerCenterWave()
-                                onMicClick()
-                            }
+                            .clickable { onMicClick() }
                             .testTag("kb_mic_button"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "🎤", fontSize = 15.sp)
+                        Icon(
+                            imageVector = Icons.Filled.Mic,
+                            contentDescription = if (isListeningVoice) "Stop Voice Input" else "Start Voice Input",
+                            tint = if (isListeningVoice) Color.White else Color(0xFFE6E8F0),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 
-                // 2. Quick Emoji Strip (30dp)
+                // 2. Quick Emoji Strip (30dp — NO RGB Waves)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -414,7 +426,6 @@ fun InteractiveRgbKeyboardPreview(
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable {
                                         onDirectTextInsert(em)
-                                        triggerCenterWave()
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -427,7 +438,6 @@ fun InteractiveRgbKeyboardPreview(
                             .width(32.dp)
                             .fillMaxHeight()
                             .clickable {
-                                triggerCenterWave()
                                 panelMode = PreviewPanelMode.EMOJI
                             },
                         contentAlignment = Alignment.Center
@@ -457,9 +467,24 @@ fun InteractiveRgbKeyboardPreview(
                     DashboardNavIcon("⚙", panelMode == PreviewPanelMode.SETTINGS, activeTheme.accentColor) {
                         panelMode = PreviewPanelMode.SETTINGS
                     }
-                    DashboardNavIcon("🎤", isListeningVoice, activeTheme.accentColor) {
-                        panelMode = PreviewPanelMode.KEYBOARD
-                        onMicClick()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isListeningVoice) Color(0xFFE50014) else Color.Transparent)
+                            .clickable {
+                                panelMode = PreviewPanelMode.KEYBOARD
+                                onMicClick()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Mic,
+                            contentDescription = "Voice Mic",
+                            tint = if (isListeningVoice) Color.White else Color(0xFFE6E8F0),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -612,6 +637,43 @@ fun InteractiveRgbKeyboardPreview(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         PreviewSettingRow(
+                            title = "Tap Reflect Wave",
+                            subtitle = "Deep Red → Blue → Green → Yellow wave across key borders",
+                            checked = reflectWaveEnabled,
+                            accentColor = activeTheme.accentColor
+                        ) { onToggleReflectWave(!reflectWaveEnabled) }
+
+                        Text("Key Border Always-On Color", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8BCC8))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            for (mode in BorderGlowMode.entries) {
+                                val selected = mode == borderGlowMode
+                                val chipColor = Color(mode.previewHex)
+                                Box(
+                                    modifier = Modifier
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) chipColor else Color(0xFF181A22))
+                                        .border(0.8.dp, if (selected) chipColor else Color(0xFF2B2D3A), RoundedCornerShape(8.dp))
+                                        .clickable { onSelectBorderGlowMode(mode) }
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        mode.label,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected && mode == BorderGlowMode.DEEP_YELLOW) Color.Black else Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        PreviewSettingRow(
                             title = "Glide Typing (Swipe)",
                             subtitle = "Slide finger across keys to type words",
                             checked = glideTypingEnabled,
@@ -620,7 +682,7 @@ fun InteractiveRgbKeyboardPreview(
 
                         PreviewSettingRow(
                             title = "Auto-Suggestions Bar",
-                            subtitle = "Smart completions above keys (proff → professional)",
+                            subtitle = "3-slot suggestions from 1st letter (p → please | people | problem)",
                             checked = autoSuggestionsEnabled,
                             accentColor = activeTheme.accentColor
                         ) { onToggleAutoSuggestions(!autoSuggestionsEnabled) }
@@ -646,7 +708,7 @@ fun InteractiveRgbKeyboardPreview(
                             accentColor = activeTheme.accentColor
                         ) { onToggleVoiceLanguage() }
 
-                        Text("RGB Wave Border Theme", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8BCC8))
+                        Text("Tap Wave Palette", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8BCC8))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -662,10 +724,7 @@ fun InteractiveRgbKeyboardPreview(
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (selected) th.accentColor else Color(0xFF181A22))
                                         .border(0.8.dp, if (selected) th.accentColor else Color(0xFF2B2D3A), RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            onSelectTheme(i)
-                                            triggerCenterWave()
-                                        }
+                                        .clickable { onSelectTheme(i) }
                                         .padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -673,7 +732,7 @@ fun InteractiveRgbKeyboardPreview(
                                         th.name,
                                         fontSize = 11.5.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (selected) Color.Black else Color.White
+                                        color = if (selected && th.accentColor == Color(0xFFFFD000)) Color.Black else Color.White
                                     )
                                 }
                             }
@@ -780,8 +839,8 @@ fun InteractiveRgbKeyboardPreview(
                                             .background(Color(0xFF1A1B22))
                                             .border(0.7.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
                                             .clickable {
+                                                // Emojis intentionally do NOT spawn RGB waves
                                                 onDirectTextInsert(em)
-                                                triggerCenterWave()
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -861,9 +920,10 @@ fun InteractiveRgbKeyboardPreview(
                                     }
                                     val startInRoot = kCoords.localPositionOf(rCoords, down.position)
                                     val startHit = findLetterAt(startInRoot) ?: return@awaitEachGesture
+                                    val startLetter = startHit.first.lowercase()
 
                                     var dragging = false
-                                    val pathLetters = StringBuilder(startHit.first.lowercase())
+                                    val pathLetters = StringBuilder(startLetter)
                                     glideAccent = Color(KeyboardThemes.nextTapAccentInt(currentThemeIndex, tapColorCounter))
 
                                     while (true) {
@@ -883,11 +943,14 @@ fun InteractiveRgbKeyboardPreview(
                                         }
                                         val posInRoot = kCoords.localPositionOf(rCoords, change.position)
                                         if (!dragging && hypot(posInRoot.x - startInRoot.x, posInRoot.y - startInRoot.y) > swipeSlopPx) {
-                                            dragging = true
-                                            isGlideDragging = true
-                                            pressedKeyLabel = null
-                                            pressedKeyRect = null
-                                            glideTrail.add(GlideTrailSample(startInRoot, System.nanoTime()))
+                                            val curHit = findLetterAt(posInRoot)
+                                            if (curHit != null && curHit.first.lowercase() != startLetter) {
+                                                dragging = true
+                                                isGlideDragging = true
+                                                pressedKeyLabel = null
+                                                pressedKeyRect = null
+                                                glideTrail.add(GlideTrailSample(startInRoot, System.nanoTime()))
+                                            }
                                         }
                                         if (dragging) {
                                             change.consume()
@@ -1089,14 +1152,11 @@ fun InteractiveRgbKeyboardPreview(
                             fontSizeSp = 15,
                             bgColor = Color(0xFF14151B),
                             modifier = Modifier.weight(0.95f),
+                            registerBounds = false,
                             keyboardCoordsProvider = { keyboardCoords },
-                            onBoundsChanged = { id, rect -> keyRects[id] = rect },
-                            onPressDown = { rect ->
-                                pressedKeyRect = rect
-                                pressedAccentColor = spawnSequentialWave(rect.center)
-                            },
+                            onBoundsChanged = { _, _ -> },
+                            onPressDown = { /* No RGB border/wave on emoji */ },
                             onPressRelease = { committed ->
-                                pressedKeyRect = null
                                 if (committed) panelMode = PreviewPanelMode.EMOJI
                             }
                         )
@@ -1140,6 +1200,7 @@ fun InteractiveRgbKeyboardPreview(
                                 pressedKeyRect = rect
                                 pressedAccentColor = spawnSequentialWave(rect.center)
                             },
+                            onDragCursorSteps = onMoveCursor,
                             onPressRelease = { committed ->
                                 pressedKeyRect = null
                                 if (committed) onSpacePressed()
@@ -1187,7 +1248,7 @@ fun InteractiveRgbKeyboardPreview(
             }
         }
 
-        // Slow, Thin, Additive RGB Border Waves + Glide Swipe Trail Overlay
+        // Deep Saturated Thin RGB Border Waves (BlendMode.SrcOver, ZERO white blowout) + Glide Trail
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -1195,78 +1256,103 @@ fun InteractiveRgbKeyboardPreview(
         ) {
             val now = frameTimeNanos
             val maxDist = hypot(size.width, size.height) * 1.15f
-            val rects = keyRects.values.toList()
+            val activeKeys = if (panelMode == PreviewPanelMode.NUMPAD) {
+                keyRects.filterKeys { it.startsWith("num_") }.values.toList()
+            } else {
+                keyRects.filterKeys { !it.startsWith("num_") }.values.toList()
+            }
 
-            if (rects.isNotEmpty() && size.width > 0f && panelMode == PreviewPanelMode.KEYBOARD) {
-                val spanW = size.width * 1.35f
-                val phase = (now % ambientCycleNanos).toFloat() / ambientCycleNanos.toFloat()
-                val shiftX = phase * spanW
-                val loopColors = activeTheme.waveColors + activeTheme.waveColors.first()
-                val ambientBrush = Brush.linearGradient(
-                    colors = loopColors,
-                    start = Offset(shiftX, 0f),
-                    end = Offset(shiftX + spanW, size.height * 0.35f),
-                    tileMode = TileMode.Repeated
-                )
-                for (r in rects) {
-                    drawRoundRect(
-                        brush = ambientBrush,
-                        topLeft = r.topLeft,
-                        size = Size(r.width, r.height),
-                        cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                        alpha = 0.18f,
-                        style = Stroke(width = ambientBorderStrokePx)
-                    )
+            if (activeKeys.isNotEmpty() && size.width > 0f && (panelMode == PreviewPanelMode.KEYBOARD || panelMode == PreviewPanelMode.NUMPAD)) {
+                // 1. Always-On Keycap Box/Corner Glow (Off / Rainbow / Deep Red / Deep Blue / Deep Green / Deep Yellow)
+                if (borderGlowMode != BorderGlowMode.OFF) {
+                    val glowColors = KeyboardThemes.borderColorsForMode(borderGlowMode).map { Color(it) }
+                    if (borderGlowMode == BorderGlowMode.RAINBOW && glowColors.isNotEmpty()) {
+                        val spanW = size.width * 1.35f
+                        val phase = (now % ambientCycleNanos).toFloat() / ambientCycleNanos.toFloat()
+                        val shiftX = phase * spanW
+                        val loopColors = glowColors + glowColors.first()
+                        val ambientBrush = Brush.linearGradient(
+                            colors = loopColors,
+                            start = Offset(shiftX, 0f),
+                            end = Offset(shiftX + spanW, size.height * 0.35f),
+                            tileMode = TileMode.Repeated
+                        )
+                        for (r in activeKeys) {
+                            drawRoundRect(
+                                brush = ambientBrush,
+                                topLeft = r.topLeft,
+                                size = Size(r.width, r.height),
+                                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                                alpha = 0.72f,
+                                style = Stroke(width = ambientBorderStrokePx)
+                            )
+                        }
+                    } else if (glowColors.isNotEmpty()) {
+                        val solidColor = glowColors.first()
+                        for (r in activeKeys) {
+                            drawRoundRect(
+                                color = solidColor,
+                                topLeft = r.topLeft,
+                                size = Size(r.width, r.height),
+                                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                                alpha = 0.78f,
+                                style = Stroke(width = ambientBorderStrokePx)
+                            )
+                        }
+                    }
                 }
 
-                for (wave in waves) {
-                    val elapsed = (now - wave.startTimeNanos).coerceAtLeast(0L).toFloat()
-                    if (elapsed >= waveDurationNanos) continue
-                    val progress = (elapsed / waveDurationNanos.toFloat()).coerceIn(0f, 1f)
-                    val eased = 1f - (1f - progress).pow(1.35f)
-                    val frontRadius = eased * maxDist
-                    val outerRadius = (frontRadius + bandWidthPx * 0.5f).coerceAtLeast(2f)
-                    val innerRadius = (frontRadius - bandWidthPx * 0.65f).coerceAtLeast(0f)
+                // 2. Deep Saturated Tap Reflection Waves
+                if (reflectWaveEnabled) {
+                    for (wave in waves) {
+                        val elapsed = (now - wave.startTimeNanos).coerceAtLeast(0L).toFloat()
+                        if (elapsed >= waveDurationNanos) continue
+                        val progress = (elapsed / waveDurationNanos.toFloat()).coerceIn(0f, 1f)
+                        val eased = 1f - (1f - progress).pow(1.35f)
+                        val frontRadius = eased * maxDist
+                        val outerRadius = (frontRadius + bandWidthPx * 0.5f).coerceAtLeast(2f)
+                        val innerRadius = (frontRadius - bandWidthPx * 0.65f).coerceAtLeast(0f)
 
-                    val alphaFactor = if (progress < 0.25f) 1f else (1f - ((progress - 0.25f) / 0.75f)).coerceIn(0f, 1f)
-                    val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.90f)
-                    val span = (1f - startStop).coerceAtLeast(0.10f)
+                        val alphaFactor = if (progress < 0.25f) 1f else (1f - ((progress - 0.25f) / 0.75f)).coerceIn(0f, 1f)
+                        val startStop = (innerRadius / outerRadius).coerceIn(0f, 0.90f)
+                        val span = (1f - startStop).coerceAtLeast(0.10f)
 
-                    val colorStops = mutableListOf<Pair<Float, Color>>()
-                    colorStops.add(startStop to Color.Transparent)
-                    val n = wave.colors.size
-                    for (i in 0 until n) {
-                        val t = (i + 0.5f) / n.toFloat()
-                        val stop = (startStop + t * span * 0.92f).coerceIn(startStop, 0.99f)
-                        colorStops.add(stop to wave.colors[i])
-                    }
-                    colorStops.add(1f to Color.Transparent)
+                        val colorStops = mutableListOf<Pair<Float, Color>>()
+                        colorStops.add(startStop to Color.Transparent)
+                        val n = wave.colors.size
+                        for (i in 0 until n) {
+                            val t = (i + 0.5f) / n.toFloat()
+                            val stop = (startStop + t * span * 0.92f).coerceIn(startStop, 0.99f)
+                            colorStops.add(stop to wave.colors[i])
+                        }
+                        colorStops.add(1f to Color.Transparent)
 
-                    val borderBrush = Brush.radialGradient(
-                        colorStops = colorStops.toTypedArray(),
-                        center = wave.center,
-                        radius = outerRadius
-                    )
-
-                    for (r in rects) {
-                        drawRoundRect(
-                            brush = borderBrush,
-                            topLeft = r.topLeft,
-                            size = Size(r.width, r.height),
-                            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                            alpha = alphaFactor * 0.18f,
-                            style = Stroke(width = glowStrokePx),
-                            blendMode = BlendMode.Plus
+                        val borderBrush = Brush.radialGradient(
+                            colorStops = colorStops.toTypedArray(),
+                            center = wave.center,
+                            radius = outerRadius
                         )
-                        drawRoundRect(
-                            brush = borderBrush,
-                            topLeft = r.topLeft,
-                            size = Size(r.width, r.height),
-                            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                            alpha = alphaFactor * 0.80f,
-                            style = Stroke(width = borderStrokePx),
-                            blendMode = BlendMode.Plus
-                        )
+
+                        for (r in activeKeys) {
+                            drawRoundRect(
+                                brush = borderBrush,
+                                topLeft = r.topLeft,
+                                size = Size(r.width, r.height),
+                                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                                alpha = alphaFactor * 0.28f,
+                                style = Stroke(width = glowStrokePx),
+                                blendMode = BlendMode.SrcOver
+                            )
+                            drawRoundRect(
+                                brush = borderBrush,
+                                topLeft = r.topLeft,
+                                size = Size(r.width, r.height),
+                                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                                alpha = alphaFactor * 0.92f,
+                                style = Stroke(width = borderStrokePx),
+                                blendMode = BlendMode.SrcOver
+                            )
+                        }
                     }
                 }
 
@@ -1276,12 +1362,12 @@ fun InteractiveRgbKeyboardPreview(
                         topLeft = r.topLeft,
                         size = Size(r.width, r.height),
                         cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                        alpha = 0.75f,
-                        style = Stroke(width = borderStrokePx * 1.15f)
+                        alpha = 0.85f,
+                        style = Stroke(width = borderStrokePx * 1.25f)
                     )
                 }
 
-                // Draw Glide Swipe Trail
+                // Draw Glide Swipe Trail (Pure deep accent color, ZERO white)
                 if (glideTrail.size >= 2) {
                     val path = Path().apply {
                         moveTo(glideTrail[0].point.x, glideTrail[0].point.y)
@@ -1292,19 +1378,19 @@ fun InteractiveRgbKeyboardPreview(
                     drawPath(
                         path = path,
                         color = glideAccent,
-                        alpha = 0.42f,
+                        alpha = 0.45f,
                         style = Stroke(
-                            width = with(density) { 6.5.dp.toPx() },
+                            width = with(density) { 6.0.dp.toPx() },
                             cap = StrokeCap.Round,
                             join = StrokeJoin.Round
                         )
                     )
                     drawPath(
                         path = path,
-                        color = Color.White,
-                        alpha = 0.88f,
+                        color = glideAccent,
+                        alpha = 0.92f,
                         style = Stroke(
-                            width = with(density) { 2.5.dp.toPx() },
+                            width = with(density) { 2.4.dp.toPx() },
                             cap = StrokeCap.Round,
                             join = StrokeJoin.Round
                         )
@@ -1489,17 +1575,21 @@ private fun KeyboardKeyCap(
     fontSizeSp: Int = 18,
     bgColor: Color = Color(0xFF1A1B22),
     textColor: Color = Color.White,
+    registerBounds: Boolean = true,
     keyboardCoordsProvider: () -> LayoutCoordinates?,
     onBoundsChanged: (String, Rect) -> Unit,
     onPressDown: (Rect) -> Unit,
+    onDragCursorSteps: ((Int, Int) -> Unit)? = null,
     onPressRelease: (Boolean) -> Unit
 ) {
     var localRect by remember { mutableStateOf(Rect.Zero) }
+    val density = LocalDensity.current
 
     Box(
         modifier = modifier
             .fillMaxHeight()
             .onGloballyPositioned { coords ->
+                if (!registerBounds) return@onGloballyPositioned
                 val rootCoords = keyboardCoordsProvider()
                 val rect = if (rootCoords != null && rootCoords.isAttached && coords.isAttached) {
                     val topLeft = rootCoords.localPositionOf(coords, Offset.Zero)
@@ -1520,12 +1610,60 @@ private fun KeyboardKeyCap(
             .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
             .border(0.6.dp, Color(0xFF20222C), RoundedCornerShape(8.dp))
-            .pointerInput(keyId, label) {
+            .pointerInput(keyId, label, onDragCursorSteps != null) {
+                val dragStartXPx = with(density) { 12.dp.toPx() }
+                val dragStartYPx = with(density) { 20.dp.toPx() }
+                val stepXPx = with(density) { 11.dp.toPx() }
+                val stepYPx = with(density) { 20.dp.toPx() }
+
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
                     onPressDown(localRect)
-                    val up = waitForUpOrCancellation()
-                    onPressRelease(up != null)
+                    var stepAnchorX = down.position.x
+                    var stepAnchorY = down.position.y
+                    var cursorDragging = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            onPressRelease(!cursorDragging)
+                            break
+                        }
+                        if (onDragCursorSteps != null) {
+                            val dxTotal = change.position.x - down.position.x
+                            val dyTotal = change.position.y - down.position.y
+                            if (!cursorDragging && (abs(dxTotal) >= dragStartXPx || abs(dyTotal) >= dragStartYPx)) {
+                                cursorDragging = true
+                                stepAnchorX = change.position.x
+                                stepAnchorY = change.position.y
+                            }
+                            if (cursorDragging) {
+                                change.consume()
+                                var dxSteps = 0
+                                var dySteps = 0
+                                while (change.position.x - stepAnchorX >= stepXPx) {
+                                    dxSteps++
+                                    stepAnchorX += stepXPx
+                                }
+                                while (stepAnchorX - change.position.x >= stepXPx) {
+                                    dxSteps--
+                                    stepAnchorX -= stepXPx
+                                }
+                                while (change.position.y - stepAnchorY >= stepYPx) {
+                                    dySteps++
+                                    stepAnchorY += stepYPx
+                                }
+                                while (stepAnchorY - change.position.y >= stepYPx) {
+                                    dySteps--
+                                    stepAnchorY -= stepYPx
+                                }
+                                if (dxSteps != 0 || dySteps != 0) {
+                                    onDragCursorSteps(dxSteps, dySteps)
+                                }
+                            }
+                        }
+                    }
                 }
             },
         contentAlignment = Alignment.Center
