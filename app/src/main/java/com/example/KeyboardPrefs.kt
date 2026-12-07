@@ -21,9 +21,9 @@ enum class BorderGlowMode(val label: String, val previewHex: Long) {
 }
 
 enum class KeyboardSize(val label: String, val keyRowHeightDp: Int, val previewHeightDp: Int) {
-    COMPACT("Compact", 35, 286),
-    STANDARD("Standard", 39, 312),
-    TALL("Tall", 44, 344)
+    COMPACT("Compact", 48, 326),
+    STANDARD("Standard", 54, 360),
+    TALL("Tall", 61, 400)
 }
 
 enum class KeyboardAppearance(val label: String) {
@@ -104,7 +104,7 @@ object KeyboardThemes {
             name = "Rainbow Wave",
             accentInt = AndroidColor.parseColor("#FF0018"),
             waveColorsInt = deepRainbowInt,
-            isSequentialCycle = true
+            isSequentialCycle = false
         ),
         RgbThemeSpec(
             name = "Neon Pink",
@@ -148,6 +148,11 @@ object KeyboardThemes {
             } else {
                 sequentialCyclePalettesInt[tapIndex % sequentialCyclePalettesInt.size]
             }
+        } else if (spec.waveColorsInt === deepRainbowInt) {
+            val shift = tapIndex % (deepRainbowInt.size - 1)
+            IntArray(deepRainbowInt.size) { i ->
+                deepRainbowInt[(i + shift) % (deepRainbowInt.size - 1)]
+            }
         } else {
             spec.waveColorsInt
         }
@@ -155,7 +160,7 @@ object KeyboardThemes {
 
     fun nextTapAccentInt(themeIndex: Int, tapIndex: Int): Int {
         val spec = all.getOrElse(themeIndex) { all[0] }
-        return if (spec.isSequentialCycle) {
+        return if (spec.isSequentialCycle || spec.waveColorsInt === deepRainbowInt) {
             when (tapIndex % 4) {
                 0 -> AndroidColor.parseColor("#FF0018")
                 1 -> AndroidColor.parseColor("#0055FF")
@@ -171,10 +176,10 @@ object KeyboardThemes {
         return when (mode) {
             BorderGlowMode.OFF -> IntArray(0)
             BorderGlowMode.RAINBOW -> deepRainbowInt
-            BorderGlowMode.DEEP_RED -> sequentialCyclePalettesInt[0]
-            BorderGlowMode.DEEP_BLUE -> sequentialCyclePalettesInt[1]
-            BorderGlowMode.DEEP_GREEN -> sequentialCyclePalettesInt[2]
-            BorderGlowMode.DEEP_YELLOW -> sequentialCyclePalettesInt[3]
+            BorderGlowMode.DEEP_RED -> intArrayOf(AndroidColor.parseColor("#FF0018"))
+            BorderGlowMode.DEEP_BLUE -> intArrayOf(AndroidColor.parseColor("#0055FF"))
+            BorderGlowMode.DEEP_GREEN -> intArrayOf(AndroidColor.parseColor("#00CC22"))
+            BorderGlowMode.DEEP_YELLOW -> intArrayOf(AndroidColor.parseColor("#FFD000"))
         }
     }
 }

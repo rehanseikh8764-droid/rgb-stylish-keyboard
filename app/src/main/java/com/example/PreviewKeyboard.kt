@@ -214,13 +214,13 @@ fun InteractiveRgbKeyboardPreview(
     }
 
     val waveDurationNanos = 2_850_000_000L
-    val ambientCycleNanos = 12_000_000_000L
     val trailLifetimeNanos = 520_000_000L
     val bandWidthPx = with(density) { 225.dp.toPx() }
     val cornerRadiusPx = with(density) { 6.5.dp.toPx() }
-    val borderStrokePx = with(density) { 0.85.dp.toPx() }
-    val ambientBorderStrokePx = with(density) { 0.80.dp.toPx() }
-    val glowStrokePx = with(density) { 1.55.dp.toPx() }
+    val borderStrokePx = with(density) { 1.05.dp.toPx() }
+    val ambientBorderStrokePx = with(density) { 1.15.dp.toPx() }
+    val ambientGlowStrokePx = with(density) { 2.15.dp.toPx() }
+    val glowStrokePx = with(density) { 1.85.dp.toPx() }
     val swipeSlopPx = with(density) { 24.dp.toPx() }
 
     LaunchedEffect(Unit) {
@@ -268,9 +268,13 @@ fun InteractiveRgbKeyboardPreview(
 
     val effectiveTotalHeightDp = remember(keyboardSize, numberRowEnabled, panelMode, isSymbolsMode) {
         if (panelMode == PreviewPanelMode.KEYBOARD) {
-            val rowsCount = if (numberRowEnabled || isSymbolsMode) 5 else 4
             val rowH = keyboardSize.keyRowHeightDp
-            (40 + rowsCount * rowH + (rowsCount - 1) * 4 + 12).dp
+            val numRowH = if (isSymbolsMode) rowH else (rowH * 0.90f).roundToInt()
+            if (numberRowEnabled || isSymbolsMode) {
+                (62 + numRowH + 4 * rowH).dp
+            } else {
+                (58 + 4 * rowH).dp
+            }
         } else {
             keyboardSize.previewHeightDp.dp
         }
@@ -330,6 +334,58 @@ fun InteractiveRgbKeyboardPreview(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        } else if (recentScreenshotUri != null) {
+                            // Immediately replaces ALL top bar items (icons, suggestions, mic, 3-dots) cleanly while screenshot is active
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(toolbarBtnBg)
+                                    .border(0.9.dp, activeTheme.accentColor.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                                    .clickable { onUploadScreenshot(recentScreenshotUri) }
+                                    .padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val bmp = screenshotBitmap
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "Screenshot Thumbnail",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                    )
+                                } else {
+                                    Text("🖼️", fontSize = 15.sp)
+                                }
+                                Text(
+                                    text = "Screenshot • Tap to Upload",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = keyTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(specialBg)
+                                        .clickable { onDismissScreenshot() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Dismiss Screenshot",
+                                        tint = toolbarIconTint,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
                         } else if (suggestions.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
@@ -384,58 +440,6 @@ fun InteractiveRgbKeyboardPreview(
                                     }
                                 }
                             }
-                        } else if (recentScreenshotUri != null) {
-                            // Replaces Emoji/Translate/Clipboard/Settings icons when a screenshot is ready!
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(toolbarBtnBg)
-                                    .border(0.9.dp, activeTheme.accentColor.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
-                                    .clickable { onUploadScreenshot(recentScreenshotUri) }
-                                    .padding(horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val bmp = screenshotBitmap
-                                if (bmp != null) {
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = "Screenshot Thumbnail",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(RoundedCornerShape(5.dp))
-                                    )
-                                } else {
-                                    Text("🖼️", fontSize = 15.sp)
-                                }
-                                Text(
-                                    text = "Screenshot • Tap to Upload",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = keyTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(specialBg)
-                                        .clickable { onDismissScreenshot() },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = "Dismiss Screenshot",
-                                        tint = toolbarIconTint,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
                         } else {
                             // Samsung-style 4 clean toolbar vector icons (NO emojis)
                             ToolbarIconButton(
@@ -477,45 +481,47 @@ fun InteractiveRgbKeyboardPreview(
                             }
                         }
 
-                        // Sleek Non-Emoji Vector Microphone Button (NO RGB Glow, NO Tap Wave)
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(if (isListeningVoice) Color(0xFFE50014) else keyBg)
-                                .border(
-                                    1.dp,
-                                    if (isListeningVoice) Color(0xFFFF2A40) else keyBorderColor,
-                                    CircleShape
+                        if (recentScreenshotUri == null || (!voiceStatusText.isNullOrEmpty() && !isListeningVoice)) {
+                            // Sleek Non-Emoji Vector Microphone Button (NO RGB Glow, NO Tap Wave)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isListeningVoice) Color(0xFFE50014) else keyBg)
+                                    .border(
+                                        1.dp,
+                                        if (isListeningVoice) Color(0xFFFF2A40) else keyBorderColor,
+                                        CircleShape
+                                    )
+                                    .clickable { onMicClick() }
+                                    .testTag("kb_mic_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Mic,
+                                    contentDescription = if (isListeningVoice) "Stop Voice Input" else "Start Voice Input",
+                                    tint = if (isListeningVoice) Color.White else toolbarIconTint,
+                                    modifier = Modifier.size(17.dp)
                                 )
-                                .clickable { onMicClick() }
-                                .testTag("kb_mic_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Mic,
-                                contentDescription = if (isListeningVoice) "Stop Voice Input" else "Start Voice Input",
-                                tint = if (isListeningVoice) Color.White else toolbarIconTint,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
+                            }
 
-                        // Rightmost 3-Dots (•••) More Tools Menu Button
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(toolbarBtnBg)
-                                .clickable { panelMode = PreviewPanelMode.MORE_TOOLS }
-                                .testTag("kb_more_dots_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MoreHoriz,
-                                contentDescription = "More Tools",
-                                tint = toolbarIconTint,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            // Rightmost 3-Dots (•••) More Tools Menu Button
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(toolbarBtnBg)
+                                    .clickable { panelMode = PreviewPanelMode.MORE_TOOLS }
+                                    .testTag("kb_more_dots_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreHoriz,
+                                    contentDescription = "More Tools",
+                                    tint = toolbarIconTint,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 } else {
@@ -565,7 +571,13 @@ fun InteractiveRgbKeyboardPreview(
                             onOpenAllSymbols = { panelMode = PreviewPanelMode.ALL_SYMBOLS },
                             onOpenTextEdit = { panelMode = PreviewPanelMode.TEXT_EDIT },
                             onOpenNumpad = { panelMode = PreviewPanelMode.NUMPAD },
-                            onToggleRgb = { onToggleRgbEnabled(!rgbEnabled) },
+                            onToggleRgb = {
+                                val next = !rgbEnabled
+                                onToggleRgbEnabled(next)
+                                if (next && !reflectWaveEnabled) {
+                                    onToggleReflectWave(true)
+                                }
+                            },
                             onToggleAppearance = {
                                 val next = if (appearance == KeyboardAppearance.DARK) KeyboardAppearance.WHITE else KeyboardAppearance.DARK
                                 onSelectAppearance(next)
@@ -852,7 +864,7 @@ fun InteractiveRgbKeyboardPreview(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(if (isSymbolsMode) rowH else (rowH * 0.88f)),
+                                                .height(if (isSymbolsMode) rowH else (rowH * 0.90f)),
                                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             for (i in row0.indices) {
@@ -861,7 +873,7 @@ fun InteractiveRgbKeyboardPreview(
                                                     keyId = "r0_$i",
                                                     label = k,
                                                     hint = null,
-                                                    fontSizeSp = if (isSymbolsMode) 17 else 15,
+                                                    fontSizeSp = if (isSymbolsMode) 19 else 17,
                                                     bgColor = keyBg,
                                                     borderColor = keyBorderColor,
                                                     textColor = keyTextPrimary,
@@ -960,7 +972,7 @@ fun InteractiveRgbKeyboardPreview(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(rowH)
-                                            .padding(horizontal = if (isSymbolsMode) 0.dp else 5.dp),
+                                            .padding(horizontal = if (isSymbolsMode) 0.dp else 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         if (isSymbolsMode) {
@@ -1061,12 +1073,12 @@ fun InteractiveRgbKeyboardPreview(
                                             keyId = "r3_shift",
                                             label = if (isSymbolsMode) "${symbolPage + 1}/3" else if (isUppercase) "⇧" else "⬆",
                                             hint = null,
-                                            fontSizeSp = if (isSymbolsMode) 12 else 17,
+                                            fontSizeSp = if (isSymbolsMode) 13 else 18,
                                             bgColor = specialBg,
                                             borderColor = keyBorderColor,
                                             textColor = keyTextPrimary,
                                             hintColor = keyTextSecondary,
-                                            modifier = Modifier.weight(1.3f),
+                                            modifier = Modifier.weight(1.25f),
                                             keyboardCoordsProvider = { keyboardCoords },
                                             onBoundsChanged = { id, rect -> keyRects[id] = rect },
                                             onPressDown = { rect ->
@@ -1115,11 +1127,12 @@ fun InteractiveRgbKeyboardPreview(
                                             keyId = "r3_del",
                                             label = "⌫",
                                             hint = null,
+                                            fontSizeSp = 18,
                                             bgColor = specialBg,
                                             borderColor = keyBorderColor,
                                             textColor = keyTextPrimary,
                                             hintColor = keyTextSecondary,
-                                            modifier = Modifier.weight(1.3f),
+                                            modifier = Modifier.weight(1.25f),
                                             keyboardCoordsProvider = { keyboardCoords },
                                             onBoundsChanged = { id, rect -> keyRects[id] = rect },
                                             onPressDown = { rect ->
@@ -1301,18 +1314,14 @@ fun InteractiveRgbKeyboardPreview(
                 }
 
                 if (activeKeys.isNotEmpty() && size.width > 0f && (panelMode == PreviewPanelMode.KEYBOARD || panelMode == PreviewPanelMode.NUMPAD)) {
-                    if (rgbEnabled && borderGlowMode != BorderGlowMode.OFF) {
+                    if (borderGlowMode != BorderGlowMode.OFF) {
                         val glowColors = KeyboardThemes.borderColorsForMode(borderGlowMode).map { Color(it) }
                         if (borderGlowMode == BorderGlowMode.RAINBOW && glowColors.isNotEmpty()) {
-                            val spanW = size.width * 1.35f
-                            val phase = (now % ambientCycleNanos).toFloat() / ambientCycleNanos.toFloat()
-                            val shiftX = phase * spanW
-                            val loopColors = glowColors + glowColors.first()
                             val ambientBrush = Brush.linearGradient(
-                                colors = loopColors,
-                                start = Offset(shiftX, 0f),
-                                end = Offset(shiftX + spanW, size.height * 0.35f),
-                                tileMode = TileMode.Repeated
+                                colors = glowColors,
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height),
+                                tileMode = TileMode.Clamp
                             )
                             for (r in activeKeys) {
                                 drawRoundRect(
@@ -1320,7 +1329,15 @@ fun InteractiveRgbKeyboardPreview(
                                     topLeft = r.topLeft,
                                     size = Size(r.width, r.height),
                                     cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                                    alpha = 0.72f,
+                                    alpha = 0.24f,
+                                    style = Stroke(width = ambientGlowStrokePx)
+                                )
+                                drawRoundRect(
+                                    brush = ambientBrush,
+                                    topLeft = r.topLeft,
+                                    size = Size(r.width, r.height),
+                                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                                    alpha = 0.95f,
                                     style = Stroke(width = ambientBorderStrokePx)
                                 )
                             }
@@ -1332,7 +1349,15 @@ fun InteractiveRgbKeyboardPreview(
                                     topLeft = r.topLeft,
                                     size = Size(r.width, r.height),
                                     cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                                    alpha = 0.78f,
+                                    alpha = 0.26f,
+                                    style = Stroke(width = ambientGlowStrokePx)
+                                )
+                                drawRoundRect(
+                                    color = solidColor,
+                                    topLeft = r.topLeft,
+                                    size = Size(r.width, r.height),
+                                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                                    alpha = 0.96f,
                                     style = Stroke(width = ambientBorderStrokePx)
                                 )
                             }
@@ -1392,7 +1417,7 @@ fun InteractiveRgbKeyboardPreview(
                         }
                     }
 
-                    if (rgbEnabled) {
+                    if (rgbEnabled && reflectWaveEnabled) {
                         pressedKeyRect?.let { r ->
                             drawRoundRect(
                                 color = pressedAccentColor,
@@ -1548,7 +1573,7 @@ private fun KeyboardKeyCap(
     label: String,
     hint: String?,
     modifier: Modifier = Modifier,
-    fontSizeSp: Int = 18,
+    fontSizeSp: Int = 22,
     bgColor: Color = Color(0xFF1A1B22),
     borderColor: Color = Color(0xFF20222C),
     textColor: Color = Color.White,
@@ -1649,14 +1674,14 @@ private fun KeyboardKeyCap(
         Text(
             text = label,
             fontSize = fontSizeSp.sp,
-            fontWeight = FontWeight.Normal,
+            fontWeight = FontWeight.Medium,
             color = textColor,
             textAlign = TextAlign.Center
         )
         if (hint != null) {
             Text(
                 text = hint,
-                fontSize = 8.5.sp,
+                fontSize = 9.5.sp,
                 color = hintColor,
                 modifier = Modifier
                     .align(Alignment.TopEnd)

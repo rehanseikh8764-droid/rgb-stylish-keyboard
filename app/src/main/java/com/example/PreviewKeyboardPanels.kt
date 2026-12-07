@@ -129,8 +129,7 @@ internal fun MoreToolsPanel(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(pal.tileBg)
-                                .border(0.8.dp, accentColor.copy(alpha = 0.55f), CircleShape),
+                                .background(pal.tileBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(text = icon, fontSize = if (icon == "RGB") 11.5.sp else 15.sp, color = pal.textPrimary, fontWeight = FontWeight.Bold)
@@ -919,8 +918,12 @@ internal fun CategorizedPreviewSettingsPanel(
                 }
 
                 SettingsCategory.RGB_GLOW -> {
-                    CompactToggleCard("RGB Lighting", "Turn all keyboard RGB glow & waves ON or OFF", rgbEnabled, pal, accentColor) {
-                        onToggleRgbEnabled(!rgbEnabled)
+                    CompactToggleCard("RGB Lighting", "Turn typing ocean-wave lighting ON or OFF", rgbEnabled, pal, accentColor) {
+                        val next = !rgbEnabled
+                        onToggleRgbEnabled(next)
+                        if (next && !reflectWaveEnabled) {
+                            onToggleReflectWave(true)
+                        }
                     }
                     Text("Keyboard Background Mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pal.textSecondary)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -940,8 +943,12 @@ internal fun CategorizedPreviewSettingsPanel(
                             }
                         }
                     }
-                    CompactToggleCard("Tap Reflect Wave", "Deep Red → Blue → Green → Yellow border waves", reflectWaveEnabled, pal, accentColor) {
-                        onToggleReflectWave(!reflectWaveEnabled)
+                    CompactToggleCard("Tap Reflect Wave", "Deep Red → Blue → Green → Yellow border waves", rgbEnabled && reflectWaveEnabled, pal, accentColor) {
+                        val next = !(rgbEnabled && reflectWaveEnabled)
+                        if (next && !rgbEnabled) {
+                            onToggleRgbEnabled(true)
+                        }
+                        onToggleReflectWave(next)
                     }
                     Text("Always-On Key Border Glow", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pal.textSecondary)
                     Row(
@@ -957,7 +964,9 @@ internal fun CategorizedPreviewSettingsPanel(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (selected) chipColor else pal.cardBg)
                                     .border(0.8.dp, if (selected) chipColor else pal.border, RoundedCornerShape(8.dp))
-                                    .clickable { onSelectBorderGlowMode(mode) }
+                                    .clickable {
+                                        onSelectBorderGlowMode(mode)
+                                    }
                                     .padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -974,15 +983,37 @@ internal fun CategorizedPreviewSettingsPanel(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        val isWaveOff = !reflectWaveEnabled || !rgbEnabled
+                        Box(
+                            modifier = Modifier
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isWaveOff) Color(0xFF2B2E3D) else pal.cardBg)
+                                .border(0.8.dp, if (isWaveOff) accentColor else pal.border, RoundedCornerShape(8.dp))
+                                .clickable { onToggleReflectWave(false) }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "Off",
+                                fontSize = 11.sp,
+                                fontWeight = if (isWaveOff) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isWaveOff) Color.White else pal.textPrimary
+                            )
+                        }
                         KeyboardThemes.all.forEachIndexed { idx, th ->
-                            val selected = idx == currentThemeIndex
+                            val selected = !isWaveOff && idx == currentThemeIndex
                             Box(
                                 modifier = Modifier
                                     .height(32.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (selected) th.accentColor else pal.cardBg)
                                     .border(0.8.dp, if (selected) th.accentColor else pal.border, RoundedCornerShape(8.dp))
-                                    .clickable { onSelectTheme(idx) }
+                                    .clickable {
+                                        if (!rgbEnabled) onToggleRgbEnabled(true)
+                                        if (!reflectWaveEnabled) onToggleReflectWave(true)
+                                        onSelectTheme(idx)
+                                    }
                                     .padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {

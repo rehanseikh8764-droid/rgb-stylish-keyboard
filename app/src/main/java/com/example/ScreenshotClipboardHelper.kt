@@ -89,19 +89,29 @@ object ScreenshotClipboardHelper {
             val item = clip.getItemAt(0)
             val uri = item.uri
 
-            val isImageMime = desc != null && (
-                desc.hasMimeType("image/*") ||
-                    desc.hasMimeType("image/png") ||
-                    desc.hasMimeType("image/jpeg") ||
-                    desc.hasMimeType("image/webp")
+            val hasImageDescMime = desc != null && (0 until desc.mimeTypeCount).any { idx ->
+                desc.getMimeType(idx).startsWith("image/", ignoreCase = true)
+            }
+            val resolverMime = uri?.let {
+                try {
+                    context.contentResolver.getType(it)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val isImageUri = uri != null && (
+                hasImageDescMime ||
+                    resolverMime?.startsWith("image/", ignoreCase = true) == true
                 )
 
-            if (uri != null && isImageMime) {
+            if (isImageUri && uri != null) {
                 val uriStr = uri.toString()
                 val prevSeen = KeyboardPrefs.prefs(context).getString(PREF_LAST_IMAGE_CLIP_URI, null)
                 if (uriStr != prevSeen) {
-                    KeyboardPrefs.prefs(context).edit().putString(PREF_LAST_IMAGE_CLIP_URI, uriStr).apply()
-                    cachePickedImageAsScreenshot(context, uri, "Screenshot")
+                    val cached = cachePickedImageAsScreenshot(context, uri, "Screenshot")
+                    if (cached != null) {
+                        KeyboardPrefs.prefs(context).edit().putString(PREF_LAST_IMAGE_CLIP_URI, uriStr).apply()
+                    }
                 }
             } else {
                 val txt = item.coerceToText(context)?.toString()?.trim()
@@ -121,21 +131,31 @@ object ScreenshotClipboardHelper {
     ): Uri? {
         return try {
             val dir = File(context.cacheDir, "shared_screenshots").apply { mkdirs() }
-            // Keep cache tidy (max 5 files)
             dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(4)?.forEach { it.delete() }
 
             val outFile = File(dir, "screenshot_${System.currentTimeMillis()}.png")
-            context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                val bmp = BitmapFactory.decodeStream(input)
-                if (bmp != null) {
-                    FileOutputStream(outFile).use { fos ->
-                        bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
-                    }
-                    bmp.recycle()
-                } else {
-                    return null
+            var bmp: Bitmap? = null
+            try {
+                context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    bmp = BitmapFactory.decodeStream(input)
                 }
-            } ?: return null
+            } catch (_: Exception) {
+            }
+            if (bmp == null) {
+                try {
+                    context.contentResolver.openAssetFileDescriptor(sourceUri, "r")?.use { afd ->
+                        afd.createInputStream().use { input ->
+                            bmp = BitmapFactory.decodeStream(input)
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            val decoded = bmp ?: return null
+            FileOutputStream(outFile).use { fos ->
+                decoded.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            }
+            decoded.recycle()
 
             val contentUri = FileProvider.getUriForFile(
                 context,

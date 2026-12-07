@@ -81,7 +81,6 @@ class RgbBorderOverlayView(
     private val cornerRadiusPx = 6.5f * density
     private val bandWidthPx = 225f * density
     private val waveDurationMs = 2850f
-    private val ambientCycleMs = 12000L
     private val trailLifetimeMs = 520L
 
     private var borderGlowMode: BorderGlowMode = BorderGlowMode.RAINBOW
@@ -89,12 +88,16 @@ class RgbBorderOverlayView(
     private var ambientColors: IntArray = KeyboardThemes.deepRainbowInt
     private var ambientShader: LinearGradient? = null
     private var ambientShaderWidth: Float = 0f
-    private val ambientMatrix = Matrix()
+    private var ambientShaderHeight: Float = 0f
 
-    // Crisp, thin, zero-white paints using SRC_OVER so Red/Blue/Green/Yellow stay 100% deep saturated
+    // Crisp, thin, zero-white paints using SRC_OVER so key box borders & corners glow cleanly without wave blur
+    private val ambientGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.1f * density
+    }
     private val ambientBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 0.80f * density
+        strokeWidth = 1.15f * density
     }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -237,33 +240,38 @@ class RgbBorderOverlayView(
                 val w = width.toFloat().coerceAtLeast(1f)
                 val h = height.toFloat().coerceAtLeast(1f)
 
-                // 1. Always-On Keycap Box/Corner Glow (Off / Continuous Rainbow / Deep Red/Blue/Green/Yellow)
+                // 1. Always-On Keycap Box/Corner Border (Crisp outline ONLY — no wave spillover)
                 if (borderGlowMode != BorderGlowMode.OFF) {
                     if (borderGlowMode == BorderGlowMode.RAINBOW) {
-                        val spanW = w * 1.35f
-                        if (ambientShader == null || ambientShaderWidth != spanW) {
+                        val spanW = w
+                        val spanH = h
+                        if (ambientShader == null || ambientShaderWidth != spanW || ambientShaderHeight != spanH) {
                             ambientShader = LinearGradient(
                                 0f, 0f,
-                                spanW, h * 0.35f,
+                                spanW, spanH,
                                 ambientColors,
                                 null,
-                                Shader.TileMode.REPEAT
+                                Shader.TileMode.CLAMP
                             )
                             ambientShaderWidth = spanW
+                            ambientShaderHeight = spanH
                         }
-                        val ambientPhase = (now % ambientCycleMs).toFloat() / ambientCycleMs.toFloat()
-                        ambientMatrix.setTranslate(ambientPhase * spanW, 0f)
-                        ambientShader?.setLocalMatrix(ambientMatrix)
-
+                        ambientGlowPaint.shader = ambientShader
+                        ambientGlowPaint.alpha = 65
                         ambientBorderPaint.shader = ambientShader
-                        ambientBorderPaint.alpha = 185
+                        ambientBorderPaint.alpha = 242
                     } else {
+                        val c = ambientColors.firstOrNull() ?: AndroidColor.RED
+                        ambientGlowPaint.shader = null
+                        ambientGlowPaint.color = c
+                        ambientGlowPaint.alpha = 68
                         ambientBorderPaint.shader = null
-                        ambientBorderPaint.color = ambientColors.firstOrNull() ?: AndroidColor.RED
-                        ambientBorderPaint.alpha = 195
+                        ambientBorderPaint.color = c
+                        ambientBorderPaint.alpha = 245
                     }
                     for (rect in keyRects) {
                         tempRect.set(rect)
+                        canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, ambientGlowPaint)
                         canvas.drawRoundRect(tempRect, cornerRadiusPx, cornerRadiusPx, ambientBorderPaint)
                     }
                 }
@@ -359,8 +367,7 @@ class RgbBorderOverlayView(
         }
 
         val needsContinuousRedraw = isShown && (
-            borderGlowMode == BorderGlowMode.RAINBOW ||
-                activeWaves.isNotEmpty() ||
+            activeWaves.isNotEmpty() ||
                 trailPoints.isNotEmpty()
             )
         if (needsContinuousRedraw) {

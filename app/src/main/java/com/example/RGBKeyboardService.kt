@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +24,7 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.SuggestionSpan
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -111,22 +113,42 @@ class RGBKeyboardService : InputMethodService() {
     private var clipboardManager: ClipboardManager? = null
     private val clipboardHistory = mutableListOf<String>()
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        readPrimaryClipIntoHistory()
+        scheduleClipboardSyncRetries()
     }
 
-    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         syncPrefsFromStorage()
-        mainHandler.post { rebuildAllUi() }
+        mainHandler.post {
+            if (key == KeyboardPrefs.KEY_RECENT_SCREENSHOT_URI ||
+                key == KeyboardPrefs.KEY_RECENT_SCREENSHOT_TIME ||
+                key == KeyboardPrefs.KEY_RECENT_SCREENSHOT_LABEL
+            ) {
+                if (panelMode == ImePanelMode.KEYBOARD) {
+                    refreshTopSuggestionBarOnly()
+                } else if (panelMode == ImePanelMode.CLIPBOARD) {
+                    rebuildAllUi()
+                }
+            } else {
+                rebuildAllUi()
+            }
+        }
     }
 
     private fun activeTheme(): RgbThemeSpec =
         KeyboardThemes.all.getOrElse(currentThemeIndex) { KeyboardThemes.all[0] }
 
+    private var cachedSpellSpanCtx: Context? = null
+
     private fun computeTargetHeightPx(): Int {
         val density = resources.displayMetrics.density
         val dpHeight = if (panelMode == ImePanelMode.KEYBOARD) {
-            val rowsCount = if (numberRowEnabled || isSymbolsMode) 5 else 4
-            40 + rowsCount * keyboardSize.keyRowHeightDp + (rowsCount - 1) * 4 + 12
+            val rowH = keyboardSize.keyRowHeightDp
+            val numH = if (isSymbolsMode) rowH else Math.round(rowH * 0.90f)
+            if (numberRowEnabled || isSymbolsMode) {
+                67 + numH + 4 * rowH
+            } else {
+                63 + 4 * rowH
+            }
         } else {
             keyboardSize.previewHeightDp
         }
@@ -134,6 +156,7 @@ class RGBKeyboardService : InputMethodService() {
     }
 
     override fun onCreate() {
+        setTheme(android.R.style.Theme_Material)
         super.onCreate()
         syncPrefsFromStorage()
         KeyboardPrefs.prefs(this).registerOnSharedPreferenceChangeListener(prefsListener)
@@ -190,14 +213,43 @@ class RGBKeyboardService : InputMethodService() {
     private fun palToolbarTint(): Int = if (isWhiteMode()) AndroidColor.parseColor("#2D3242") else AndroidColor.parseColor("#DADCE8")
     private fun palToolbarBtnBg(): Int = if (isWhiteMode()) AndroidColor.parseColor("#DCE0EA") else AndroidColor.parseColor("#161820")
 
+    private fun resolveSpellSpanContext(): Context {
+        cachedSpellSpanCtx?.let { return it }
+        val candidates = listOf(
+            android.R.style.Theme_Material_Light,
+            android.R.style.Theme_Material,
+            android.R.style.Theme_DeviceDefault_Light,
+            android.R.style.Theme_DeviceDefault,
+            android.R.style.Theme_Holo_Light
+        )
+        val baseCtx = applicationContext ?: this
+        for (styleRes in candidates) {
+            val wrapped = ContextThemeWrapper(baseCtx, styleRes)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val probe = SuggestionSpan(wrapped, arrayOf("spell"), SuggestionSpan.FLAG_MISSPELLED)
+                if (probe.underlineColor != 0 && AndroidColor.alpha(probe.underlineColor) > 0) {
+                    cachedSpellSpanCtx = wrapped
+                    return wrapped
+                }
+            } else {
+                cachedSpellSpanCtx = wrapped
+                return wrapped
+            }
+        }
+        val fallback = ContextThemeWrapper(baseCtx, android.R.style.Theme_Material_Light)
+        cachedSpellSpanCtx = fallback
+        return fallback
+    }
+
     private fun withSpellWave(text: String): CharSequence {
         if (!spellCheckWaveEnabled || text.isBlank()) return text
         return try {
+            val spanCtx = resolveSpellSpanContext()
             val ss = SpannableString(text)
             val matches = Regex("\\S+").findAll(text)
             for (m in matches) {
                 ss.setSpan(
-                    SuggestionSpan(this, emptyArray<String>(), SuggestionSpan.FLAG_MISSPELLED),
+                    SuggestionSpan(spanCtx, arrayOf(m.value), SuggestionSpan.FLAG_MISSPELLED),
                     m.range.first,
                     m.range.last + 1,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
@@ -234,11 +286,19 @@ class RGBKeyboardService : InputMethodService() {
             clipboardHistory.clear()
             clipboardHistory.addAll(updated)
             val newSc = KeyboardPrefs.getRecentScreenshotUri(this)
-            if (panelMode == ImePanelMode.CLIPBOARD || newSc != prevSc) {
+            if (panelMode == ImePanelMode.CLIPBOARD) {
                 mainHandler.post { rebuildAllUi() }
+            } else if (newSc != prevSc) {
+                mainHandler.post { refreshTopSuggestionBarOnly() }
             }
         } catch (_: Exception) {
         }
+    }
+
+    private fun scheduleClipboardSyncRetries() {
+        readPrimaryClipIntoHistory()
+        mainHandler.postDelayed({ readPrimaryClipIntoHistory() }, 250L)
+        mainHandler.postDelayed({ readPrimaryClipIntoHistory() }, 700L)
     }
 
     private fun copyCurrentTextToClipboard() {
@@ -321,7 +381,7 @@ class RGBKeyboardService : InputMethodService() {
                     FrameLayout.LayoutParams.MATCH_PARENT
                 )
                 updateLightingConfig(
-                    if (rgbEnabled) borderGlowMode else BorderGlowMode.OFF,
+                    borderGlowMode,
                     rgbEnabled && reflectWaveEnabled
                 )
             }
@@ -488,18 +548,16 @@ class RGBKeyboardService : InputMethodService() {
             super.onStartInputView(info, restarting)
             syncPrefsFromStorage()
             resetComposingBuffers()
-            readPrimaryClipIntoHistory()
+            scheduleClipboardSyncRetries()
             rebuildAllUi()
-            rootLayout?.post {
-                val r = rootLayout ?: return@post
-                if (r.width > 0 && r.height > 0 && rgbEnabled && reflectWaveEnabled) {
-                    val c = KeyboardThemes.nextTapWaveColorsInt(currentThemeIndex, tapColorCounter++)
-                    rgbBorderOverlay?.addWave(r.width / 2f, r.height * 0.65f, c)
-                }
-            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        scheduleClipboardSyncRetries()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -611,6 +669,10 @@ class RGBKeyboardService : InputMethodService() {
         onToggleRgbEnabled = {
             rgbEnabled = !rgbEnabled
             KeyboardPrefs.setRgbEnabled(this, rgbEnabled)
+            if (rgbEnabled && !reflectWaveEnabled) {
+                reflectWaveEnabled = true
+                KeyboardPrefs.setReflectWaveEnabled(this, true)
+            }
             rebuildAllUi()
         },
         getAppearance = { appearance },
@@ -738,7 +800,7 @@ class RGBKeyboardService : InputMethodService() {
         registeredKeyViews.clear()
         registeredLetterKeys.clear()
         rgbBorderOverlay?.updateLightingConfig(
-            if (rgbEnabled) borderGlowMode else BorderGlowMode.OFF,
+            borderGlowMode,
             rgbEnabled && reflectWaveEnabled
         )
 
@@ -793,9 +855,24 @@ class RGBKeyboardService : InputMethodService() {
                     "suggestions" -> { autoSuggestionsEnabled = !autoSuggestionsEnabled; KeyboardPrefs.setAutoSuggestionsEnabled(this, autoSuggestionsEnabled) }
                     "autoconvert" -> { autoConvertOnSpace = !autoConvertOnSpace; KeyboardPrefs.setAutoConvert(this, autoConvertOnSpace) }
                     "popup" -> { keyPopupEnabled = !keyPopupEnabled; KeyboardPrefs.setPopupEnabled(this, keyPopupEnabled) }
-                    "reflect" -> { reflectWaveEnabled = !reflectWaveEnabled; KeyboardPrefs.setReflectWaveEnabled(this, reflectWaveEnabled) }
+                    "reflect" -> {
+                        val next = !(rgbEnabled && reflectWaveEnabled)
+                        reflectWaveEnabled = next
+                        KeyboardPrefs.setReflectWaveEnabled(this, next)
+                        if (next && !rgbEnabled) {
+                            rgbEnabled = true
+                            KeyboardPrefs.setRgbEnabled(this, true)
+                        }
+                    }
                     "number_row" -> { numberRowEnabled = !numberRowEnabled; KeyboardPrefs.setNumberRowEnabled(this, numberRowEnabled) }
-                    "rgb_master" -> { rgbEnabled = !rgbEnabled; KeyboardPrefs.setRgbEnabled(this, rgbEnabled) }
+                    "rgb_master" -> {
+                        rgbEnabled = !rgbEnabled
+                        KeyboardPrefs.setRgbEnabled(this, rgbEnabled)
+                        if (rgbEnabled && !reflectWaveEnabled) {
+                            reflectWaveEnabled = true
+                            KeyboardPrefs.setReflectWaveEnabled(this, true)
+                        }
+                    }
                     "spell_wave" -> { spellCheckWaveEnabled = !spellCheckWaveEnabled; KeyboardPrefs.setSpellCheckWaveEnabled(this, spellCheckWaveEnabled) }
                 }
                 rebuildAllUi()
@@ -821,6 +898,8 @@ class RGBKeyboardService : InputMethodService() {
         }
 
         val statusMsg = transientTopStatus ?: if (!voiceStatusText.isNullOrEmpty() && !isListeningVoice) voiceStatusText else null
+        val showingScreenshotOnly = statusMsg == null && recentScUri != null
+
         if (statusMsg != null) {
             centerRow.addView(TextView(this).apply {
                 text = statusMsg
@@ -835,6 +914,68 @@ class RGBKeyboardService : InputMethodService() {
                 }
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)
             })
+        } else if (recentScUri != null) {
+            // Immediately clears suggestions, toolbar icons, mic & dots to show ONLY compact screenshot bar
+            val scPill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ImePanelBuilders.pillBg(palToolbarBtnBg(), theme.accentInt, 10f, density)
+                setPadding((6 * density).toInt(), 0, (6 * density).toInt(), 0)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val res = ScreenshotClipboardHelper.commitScreenshotToApp(this@RGBKeyboardService, currentInputConnection, currentInputEditorInfo, recentScUri)
+                    KeyboardPrefs.clearRecentScreenshot(this@RGBKeyboardService)
+                    refreshTopSuggestionBarOnly()
+                    showTopToast(res)
+                }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt())
+            }
+            val bmp = ScreenshotClipboardHelper.loadThumbnail(this, recentScUri, 96)
+            if (bmp != null) {
+                scPill.addView(ImageView(this).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (28 * density).toInt()).apply {
+                        marginEnd = (6 * density).toInt()
+                    }
+                })
+            } else {
+                scPill.addView(ImageView(this).apply {
+                    setImageResource(R.drawable.ic_clipboard_clean)
+                    setColorFilter(theme.accentInt)
+                    layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt()).apply {
+                        marginEnd = (6 * density).toInt()
+                    }
+                })
+            }
+            scPill.addView(TextView(this).apply {
+                text = "Screenshot • Tap to Upload"
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(palTextPrimary())
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            scPill.addView(TextView(this).apply {
+                text = "✕"
+                textSize = 11f
+                setTextColor(palToolbarTint())
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(palSpecialBg())
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    KeyboardPrefs.clearRecentScreenshot(this@RGBKeyboardService)
+                    refreshTopSuggestionBarOnly()
+                }
+                layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt())
+            })
+            centerRow.addView(scPill)
         } else if (currentSuggestions.isNotEmpty()) {
             val collapseBtn = TextView(this).apply {
                 text = "‹"
@@ -880,68 +1021,6 @@ class RGBKeyboardService : InputMethodService() {
                 }
                 centerRow.addView(candBtn)
             }
-        } else if (recentScUri != null) {
-            // Screenshot Pill replaces Emoji/Translate/Clipboard/Settings icons directly on top bar!
-            val scPill = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = ImePanelBuilders.pillBg(palToolbarBtnBg(), theme.accentInt, 10f, density)
-                setPadding((6 * density).toInt(), 0, (6 * density).toInt(), 0)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    val res = ScreenshotClipboardHelper.commitScreenshotToApp(this@RGBKeyboardService, currentInputConnection, currentInputEditorInfo, recentScUri)
-                    KeyboardPrefs.clearRecentScreenshot(this@RGBKeyboardService)
-                    refreshTopSuggestionBarOnly()
-                    showTopToast(res)
-                }
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt())
-            }
-            val bmp = ScreenshotClipboardHelper.loadThumbnail(this, recentScUri, 96)
-            if (bmp != null) {
-                scPill.addView(ImageView(this).apply {
-                    setImageBitmap(bmp)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    layoutParams = LinearLayout.LayoutParams((26 * density).toInt(), (26 * density).toInt()).apply {
-                        marginEnd = (6 * density).toInt()
-                    }
-                })
-            } else {
-                scPill.addView(ImageView(this).apply {
-                    setImageResource(R.drawable.ic_clipboard_clean)
-                    setColorFilter(theme.accentInt)
-                    layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt()).apply {
-                        marginEnd = (6 * density).toInt()
-                    }
-                })
-            }
-            scPill.addView(TextView(this).apply {
-                text = "Screenshot • Tap to Upload"
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(palTextPrimary())
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            scPill.addView(TextView(this).apply {
-                text = "✕"
-                textSize = 11f
-                setTextColor(palToolbarTint())
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(palSpecialBg())
-                }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    KeyboardPrefs.clearRecentScreenshot(this@RGBKeyboardService)
-                    refreshTopSuggestionBarOnly()
-                }
-                layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt())
-            })
-            centerRow.addView(scPill)
         } else {
             // Samsung-style 4 clean vector toolbar icons (NO emojis)
             fun addVectorToolIcon(resId: Int, desc: String, tintColor: Int, onClick: () -> Unit) {
@@ -994,54 +1073,56 @@ class RGBKeyboardService : InputMethodService() {
         }
         topBar.addView(centerRow)
 
-        // Sleek Non-Emoji Vector Microphone Button
-        val micBgColor = if (isListeningVoice) AndroidColor.parseColor("#E50014") else palKeyBg()
-        val micBorderColor = if (isListeningVoice) AndroidColor.parseColor("#FF2A40") else palKeyBorder()
-        val micContainer = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(micBgColor)
-                setStroke((1f * density).toInt().coerceAtLeast(1), micBorderColor)
+        if (!showingScreenshotOnly) {
+            // Sleek Non-Emoji Vector Microphone Button
+            val micBgColor = if (isListeningVoice) AndroidColor.parseColor("#E50014") else palKeyBg()
+            val micBorderColor = if (isListeningVoice) AndroidColor.parseColor("#FF2A40") else palKeyBorder()
+            val micContainer = FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(micBgColor)
+                    setStroke((1f * density).toInt().coerceAtLeast(1), micBorderColor)
+                }
+                isClickable = true
+                isFocusable = true
+                contentDescription = if (isListeningVoice) "Stop Voice Input" else "Start Voice Input"
+                setOnClickListener { toggleVoiceTyping() }
+                layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt()).apply {
+                    marginStart = (4 * density).toInt()
+                }
             }
-            isClickable = true
-            isFocusable = true
-            contentDescription = if (isListeningVoice) "Stop Voice Input" else "Start Voice Input"
-            setOnClickListener { toggleVoiceTyping() }
-            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt()).apply {
-                marginStart = (4 * density).toInt()
-            }
-        }
-        micContainer.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_mic_sleek)
-            setColorFilter(if (isListeningVoice) AndroidColor.WHITE else palToolbarTint())
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            val p = (7 * density).toInt()
-            setPadding(p, p, p, p)
-            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        })
-        topBar.addView(micContainer)
+            micContainer.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ic_mic_sleek)
+                setColorFilter(if (isListeningVoice) AndroidColor.WHITE else palToolbarTint())
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val p = (7 * density).toInt()
+                setPadding(p, p, p, p)
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            })
+            topBar.addView(micContainer)
 
-        // Rightmost 3-Dots (•••) Overflow Menu Button
-        topBar.addView(TextView(this).apply {
-            text = "•••"
-            textSize = 12f
-            setTextColor(palToolbarTint())
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(palToolbarBtnBg())
-            }
-            isClickable = true
-            isFocusable = true
-            contentDescription = "More Keyboard Tools"
-            setOnClickListener {
-                panelMode = ImePanelMode.MORE_TOOLS
-                rebuildAllUi()
-            }
-            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt()).apply {
-                marginStart = (4 * density).toInt()
-            }
-        })
+            // Rightmost 3-Dots (•••) Overflow Menu Button
+            topBar.addView(TextView(this).apply {
+                text = "•••"
+                textSize = 12f
+                setTextColor(palToolbarTint())
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(palToolbarBtnBg())
+                }
+                isClickable = true
+                isFocusable = true
+                contentDescription = "More Keyboard Tools"
+                setOnClickListener {
+                    panelMode = ImePanelMode.MORE_TOOLS
+                    rebuildAllUi()
+                }
+                layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt()).apply {
+                    marginStart = (4 * density).toInt()
+                }
+            })
+        }
     }
 
     private fun buildDashboardTopHeaderBar(topBar: LinearLayout, density: Float) {
@@ -1144,8 +1225,8 @@ class RGBKeyboardService : InputMethodService() {
     private fun buildQwertyRows(container: LinearLayout, density: Float) {
         val theme = activeTheme()
         val rowHeight = (keyboardSize.keyRowHeightDp * density).toInt()
-        val numRowHeight = if (isSymbolsMode) rowHeight else (rowHeight * 0.88f).toInt()
-        val vGap = (1.5f * density).toInt()
+        val numRowHeight = if (isSymbolsMode) rowHeight else (rowHeight * 0.90f).toInt()
+        val vGap = (2f * density).toInt()
         val hGap = (1f * density).toInt()
 
         // Row 0: Dedicated Number Row (or Symbol Page Row 1)
@@ -1167,7 +1248,7 @@ class RGBKeyboardService : InputMethodService() {
                 gravity = Gravity.CENTER
             }
             for (k in row0) {
-                r0Layout.addView(createLetterKey(k, 1f, theme, hGap, numRowHeight, null, trackForGlide = false, textSizeSp = if (isSymbolsMode) 17f else 15f))
+                r0Layout.addView(createLetterKey(k, 1f, theme, hGap, numRowHeight, null, trackForGlide = false, textSizeSp = if (isSymbolsMode) 19f else 17f))
             }
             container.addView(r0Layout)
         }
@@ -1207,7 +1288,7 @@ class RGBKeyboardService : InputMethodService() {
                 rebuildAllUi()
             })
         } else {
-            val sidePad = (5 * density).toInt()
+            val sidePad = (4 * density).toInt()
             row2Layout.setPadding(sidePad, 0, sidePad, 0)
         }
         for (k in row2) {
@@ -1236,11 +1317,11 @@ class RGBKeyboardService : InputMethodService() {
         row3Layout.addView(
             createSpecialKey(
                 if (isSymbolsMode) "${symbolPage + 1}/3" else if (isUppercase) "⇧" else "⬆",
-                1.35f,
+                1.25f,
                 theme,
                 hGap,
                 rowHeight,
-                labelSizeSp = if (isSymbolsMode) 12f else 16f
+                labelSizeSp = if (isSymbolsMode) 13f else 18f
             ) {
                 if (isSymbolsMode) symbolPage = (symbolPage + 1) % 3
                 else isUppercase = !isUppercase
@@ -1250,7 +1331,7 @@ class RGBKeyboardService : InputMethodService() {
         for (k in row3Letters) {
             row3Layout.addView(createLetterKey(k, 1.0f, theme, hGap, rowHeight, null, trackForGlide = !isSymbolsMode))
         }
-        row3Layout.addView(createBackspaceKey(1.35f, theme, hGap, rowHeight))
+        row3Layout.addView(createBackspaceKey(1.25f, theme, hGap, rowHeight))
         container.addView(row3Layout)
 
         // Row 4: !#1 | Mode | , | Space | . | ⏎
@@ -1320,7 +1401,7 @@ class RGBKeyboardService : InputMethodService() {
         rowHeight: Int,
         numberHint: String?,
         trackForGlide: Boolean,
-        textSizeSp: Float = 18f
+        textSizeSp: Float = 22f
     ): View {
         val keyLayout = FrameLayout(this).apply {
             background = createIdleKeyBackground(palKeyBg(), 7f)
@@ -1338,6 +1419,7 @@ class RGBKeyboardService : InputMethodService() {
         keyLayout.addView(TextView(this).apply {
             text = k
             textSize = textSizeSp
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
             setTextColor(palTextPrimary())
             gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -1347,7 +1429,7 @@ class RGBKeyboardService : InputMethodService() {
             val density = resources.displayMetrics.density
             keyLayout.addView(TextView(this).apply {
                 text = numberHint
-                textSize = 8.5f
+                textSize = 9.5f
                 setTextColor(palTextSecondary())
                 layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -1366,7 +1448,7 @@ class RGBKeyboardService : InputMethodService() {
                     showKeyPopup(v, k)
                     KeyFeedbackHelper.trigger(this, v, keySoundEnabled, keyVibrationEnabled)
                     val tapAccent = triggerSequentialRgbWave(v)
-                    if (rgbEnabled) rgbBorderOverlay?.setPressedKey(v, tapAccent)
+                    if (rgbEnabled && reflectWaveEnabled) rgbBorderOverlay?.setPressedKey(v, tapAccent)
                 }
                 MotionEvent.ACTION_UP -> {
                     hideKeyPopup()
@@ -1447,7 +1529,7 @@ class RGBKeyboardService : InputMethodService() {
                     spaceStepY = event.y
                     isSpaceDraggingCursor = false
                     KeyFeedbackHelper.trigger(this, v, keySoundEnabled, keyVibrationEnabled)
-                    if (enableRgbBorder && rgbEnabled) {
+                    if (enableRgbBorder && rgbEnabled && reflectWaveEnabled) {
                         val tapAccent = triggerSequentialRgbWave(v)
                         rgbBorderOverlay?.setPressedKey(v, tapAccent)
                     }
@@ -1522,7 +1604,7 @@ class RGBKeyboardService : InputMethodService() {
 
         keyLayout.addView(TextView(this).apply {
             text = "⌫"
-            textSize = 15f
+            textSize = 18f
             setTextColor(palTextPrimary())
             gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -1533,7 +1615,7 @@ class RGBKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_DOWN -> {
                     KeyFeedbackHelper.trigger(this, v, keySoundEnabled, keyVibrationEnabled)
                     val tapAccent = triggerSequentialRgbWave(v)
-                    if (rgbEnabled) rgbBorderOverlay?.setPressedKey(v, tapAccent)
+                    if (rgbEnabled && reflectWaveEnabled) rgbBorderOverlay?.setPressedKey(v, tapAccent)
                     handleBackspace()
                     backspaceRunnable?.let { mainHandler.removeCallbacks(it) }
                     val repeat = object : Runnable {
@@ -1600,9 +1682,9 @@ class RGBKeyboardService : InputMethodService() {
 
         val c = if (isUppercase) k[0].uppercaseChar() else k[0]
         if (currentTypingMode == TypingMode.ENGLISH) {
-            val styledChar = UnicodeFontUtil.convert(c.toString(), currentFontStyle)
             currentWordRaw.append(c)
-            ic.commitText(styledChar, 1)
+            val styledWord = UnicodeFontUtil.convert(currentWordRaw.toString(), currentFontStyle)
+            ic.setComposingText(withSpellWave(styledWord), 1)
             updateLiveSuggestions()
         } else {
             currentWordRaw.append(c)
@@ -1641,11 +1723,10 @@ class RGBKeyboardService : InputMethodService() {
 
         when (currentTypingMode) {
             TypingMode.ENGLISH -> {
-                val styledPrefix = UnicodeFontUtil.convert(currentWordRaw.toString(), currentFontStyle)
-                if (styledPrefix.isNotEmpty()) {
-                    ic.deleteSurroundingText(styledPrefix.length, 0)
-                }
-                ic.commitText(withSpellWave(UnicodeFontUtil.convert(candidate, currentFontStyle) + " "), 1)
+                val styled = UnicodeFontUtil.convert(candidate, currentFontStyle)
+                ic.setComposingText(withSpellWave(styled), 1)
+                ic.finishComposingText()
+                ic.commitText(" ", 1)
                 previousCommittedWord = candidate
                 currentWordRaw.clear()
                 updateLiveSuggestions()
@@ -1685,21 +1766,14 @@ class RGBKeyboardService : InputMethodService() {
         }
 
         if (currentTypingMode == TypingMode.ENGLISH || !autoConvertOnSpace) {
-            if (currentTypingMode == TypingMode.ENGLISH) {
-                val styled = UnicodeFontUtil.convert(word, currentFontStyle)
-                if (spellCheckWaveEnabled && styled.isNotEmpty() &&
-                    ic.getTextBeforeCursor(styled.length, 0)?.toString() == styled
-                ) {
-                    ic.deleteSurroundingText(styled.length, 0)
-                    ic.commitText(withSpellWave("$styled "), 1)
-                } else {
-                    ic.commitText(" ", 1)
-                }
+            val outWord = if (currentTypingMode == TypingMode.ENGLISH) {
+                UnicodeFontUtil.convert(word, currentFontStyle)
             } else {
-                ic.setComposingText(withSpellWave(word), 1)
-                ic.finishComposingText()
-                ic.commitText(" ", 1)
+                word
             }
+            ic.setComposingText(withSpellWave(outWord), 1)
+            ic.finishComposingText()
+            ic.commitText(" ", 1)
             previousCommittedWord = word
             currentWordRaw.clear()
             updateLiveSuggestions()
@@ -1757,16 +1831,18 @@ class RGBKeyboardService : InputMethodService() {
                 }
                 TypingMode.ENGLISH -> Unit
             }
-        } else if (currentTypingMode == TypingMode.ENGLISH && word.isNotEmpty() && spellCheckWaveEnabled) {
-            val styled = UnicodeFontUtil.convert(word, currentFontStyle)
-            if (styled.isNotEmpty() && ic.getTextBeforeCursor(styled.length, 0)?.toString() == styled) {
-                ic.deleteSurroundingText(styled.length, 0)
-                ic.commitText(withSpellWave(styled), 1)
+        } else if (word.isNotEmpty()) {
+            val outWord = if (currentTypingMode == TypingMode.ENGLISH) {
+                UnicodeFontUtil.convert(word, currentFontStyle)
+            } else {
+                word
             }
-        } else if (currentTypingMode != TypingMode.ENGLISH) {
+            ic.setComposingText(withSpellWave(outWord), 1)
             ic.finishComposingText()
         }
-        ic.commitText(punct, 1)
+        if (punct.isNotEmpty()) {
+            ic.commitText(punct, 1)
+        }
         resetComposingBuffers()
         refreshTopSuggestionBarOnly()
     }
@@ -1774,9 +1850,13 @@ class RGBKeyboardService : InputMethodService() {
     private fun finalizeComposingWordIfNeeded() {
         val ic = currentInputConnection ?: return
         if (currentWordRaw.isNotEmpty()) {
-            if (currentTypingMode != TypingMode.ENGLISH) {
-                ic.finishComposingText()
+            val outWord = if (currentTypingMode == TypingMode.ENGLISH) {
+                UnicodeFontUtil.convert(currentWordRaw.toString(), currentFontStyle)
+            } else {
+                currentWordRaw.toString()
             }
+            ic.setComposingText(withSpellWave(outWord), 1)
+            ic.finishComposingText()
             currentWordRaw.clear()
             currentSuggestions = emptyList()
         }
@@ -1787,13 +1867,6 @@ class RGBKeyboardService : InputMethodService() {
         try {
             lastCommittedGlideWord = ""
             if (currentWordRaw.isNotEmpty()) {
-                if (currentTypingMode == TypingMode.ENGLISH) {
-                    val removedCharLen = UnicodeFontUtil.convert(currentWordRaw.last().toString(), currentFontStyle).length
-                    currentWordRaw.deleteCharAt(currentWordRaw.length - 1)
-                    ic.deleteSurroundingText(removedCharLen, 0)
-                    updateLiveSuggestions()
-                    return
-                }
                 currentWordRaw.deleteCharAt(currentWordRaw.length - 1)
                 if (currentWordRaw.isEmpty()) {
                     ic.setComposingText("", 1)
@@ -1801,7 +1874,12 @@ class RGBKeyboardService : InputMethodService() {
                     currentSuggestions = emptyList()
                     refreshTopSuggestionBarOnly()
                 } else {
-                    ic.setComposingText(withSpellWave(currentWordRaw.toString()), 1)
+                    val displayWord = if (currentTypingMode == TypingMode.ENGLISH) {
+                        UnicodeFontUtil.convert(currentWordRaw.toString(), currentFontStyle)
+                    } else {
+                        currentWordRaw.toString()
+                    }
+                    ic.setComposingText(withSpellWave(displayWord), 1)
                     updateLiveSuggestions()
                 }
                 return

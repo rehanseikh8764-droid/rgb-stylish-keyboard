@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -13,7 +14,10 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -162,13 +166,26 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
         }
     }
 
-    // Sync primary clip when returning to app or when clipboard changes
-    DisposableEffect(lifecycleOwner, context) {
+    // Sync primary clip, shared prefs & Android 14+ ScreenCaptureCallback immediately on any screenshot
+    DisposableEffect(lifecycleOwner, context, activity) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val syncClipAndRefresh: () -> Unit = {
+            ScreenshotClipboardHelper.syncPrimaryClip(context)
+            recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+        }
+        val scheduleRetries: () -> Unit = {
+            mainHandler.post(syncClipAndRefresh)
+            mainHandler.postDelayed(syncClipAndRefresh, 250L)
+            mainHandler.postDelayed(syncClipAndRefresh, 700L)
+            mainHandler.postDelayed(syncClipAndRefresh, 1200L)
+        }
+
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                ScreenshotClipboardHelper.syncPrimaryClip(context)
-                recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+                scheduleRetries()
                 rgbEnabled = KeyboardPrefs.isRgbEnabled(context)
+                reflectWaveEnabled = KeyboardPrefs.isReflectWaveEnabled(context)
+                borderGlowMode = KeyboardPrefs.getBorderGlowMode(context)
                 appearance = KeyboardPrefs.getAppearance(context)
                 spellCheckWaveEnabled = KeyboardPrefs.isSpellCheckWaveEnabled(context)
             }
@@ -177,19 +194,50 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
 
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-            ScreenshotClipboardHelper.syncPrimaryClip(context)
-            recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+            scheduleRetries()
         }
         try {
             cm?.addPrimaryClipChangedListener(clipListener)
         } catch (_: Exception) {
         }
 
+        val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            mainHandler.post {
+                recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+                rgbEnabled = KeyboardPrefs.isRgbEnabled(context)
+                reflectWaveEnabled = KeyboardPrefs.isReflectWaveEnabled(context)
+                borderGlowMode = KeyboardPrefs.getBorderGlowMode(context)
+                appearance = KeyboardPrefs.getAppearance(context)
+                spellCheckWaveEnabled = KeyboardPrefs.isSpellCheckWaveEnabled(context)
+            }
+        }
+        KeyboardPrefs.prefs(context).registerOnSharedPreferenceChangeListener(prefsListener)
+
+        var screenCaptureCb: Activity.ScreenCaptureCallback? = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && activity != null) {
+            val cb = Activity.ScreenCaptureCallback {
+                scheduleRetries()
+            }
+            screenCaptureCb = cb
+            try {
+                activity.registerScreenCaptureCallback(context.mainExecutor, cb)
+            } catch (_: Exception) {
+            }
+        }
+
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            mainHandler.removeCallbacksAndMessages(null)
+            KeyboardPrefs.prefs(context).unregisterOnSharedPreferenceChangeListener(prefsListener)
             try {
                 cm?.removePrimaryClipChangedListener(clipListener)
             } catch (_: Exception) {
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && activity != null && screenCaptureCb != null) {
+                try {
+                    activity.unregisterScreenCaptureCallback(screenCaptureCb)
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -715,12 +763,16 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                         SettingsCategory.RGB_GLOW -> {
                             AppSettingSwitchRow(
                                 title = "RGB Lighting",
-                                subtitle = "Master toggle to turn keyboard RGB glow & waves ON or OFF",
+                                subtitle = "Turn typing ocean-wave lighting ON or OFF",
                                 checked = rgbEnabled,
                                 accentColor = activeTheme.accentColor
                             ) {
                                 rgbEnabled = it
                                 KeyboardPrefs.setRgbEnabled(context, it)
+                                if (it && !reflectWaveEnabled) {
+                                    reflectWaveEnabled = true
+                                    KeyboardPrefs.setReflectWaveEnabled(context, true)
+                                }
                             }
 
                             Text("Keyboard Background Mode", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
@@ -756,23 +808,46 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             AppSettingSwitchRow(
                                 title = "Tap Reflect Wave",
                                 subtitle = "Deep Red → Blue → Green → Yellow wave across key borders",
-                                checked = reflectWaveEnabled,
+                                checked = rgbEnabled && reflectWaveEnabled,
                                 accentColor = activeTheme.accentColor
                             ) {
                                 reflectWaveEnabled = it
                                 KeyboardPrefs.setReflectWaveEnabled(context, it)
+                                if (it && !rgbEnabled) {
+                                    rgbEnabled = true
+                                    KeyboardPrefs.setRgbEnabled(context, true)
+                                }
                             }
 
-                            Text("RGB Theme Palette", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                            Text("Tap Wave Palette", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                val isWaveOff = !reflectWaveEnabled || !rgbEnabled
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isWaveOff) Color(0xFF2B2E3D) else Color(0xFF1A1B24))
+                                        .border(0.8.dp, if (isWaveOff) activeTheme.accentColor else Color(0xFF2C2F3E), RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            reflectWaveEnabled = false
+                                            KeyboardPrefs.setReflectWaveEnabled(context, false)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        "Off",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isWaveOff) FontWeight.Bold else FontWeight.Normal,
+                                        color = Color.White
+                                    )
+                                }
                                 for (i in KeyboardThemes.all.indices) {
                                     val th = KeyboardThemes.all[i]
-                                    val selected = i == currentThemeIndex
+                                    val selected = !isWaveOff && i == currentThemeIndex
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
@@ -781,6 +856,14 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                             .clickable {
                                                 currentThemeIndex = i
                                                 KeyboardPrefs.setThemeIndex(context, i)
+                                                if (!reflectWaveEnabled) {
+                                                    reflectWaveEnabled = true
+                                                    KeyboardPrefs.setReflectWaveEnabled(context, true)
+                                                }
+                                                if (!rgbEnabled) {
+                                                    rgbEnabled = true
+                                                    KeyboardPrefs.setRgbEnabled(context, true)
+                                                }
                                             }
                                             .padding(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
@@ -794,7 +877,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                 }
                             }
 
-                            Text("Key Border Always-On Color", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                            Text("Always-On Key Border Glow", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1036,7 +1119,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 76.dp, max = 120.dp)
+                            .heightIn(min = 78.dp, max = 128.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(testBoxBg)
                             .border(1.dp, testBoxBorder, RoundedCornerShape(10.dp))
@@ -1055,13 +1138,14 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             textStyle = TextStyle(
                                 color = testBoxTextColor,
                                 fontSize = 16.sp,
-                                lineHeight = 26.sp,
+                                lineHeight = 28.sp,
                                 fontWeight = FontWeight.Normal
                             ),
                             cursorBrush = SolidColor(activeTheme.accentColor),
                             onTextLayout = { testTextLayout = it },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(bottom = 6.dp)
                                 .testTag("test_typing_input")
                                 .drawBehind {
                                     val layout = testTextLayout ?: return@drawBehind
@@ -1152,6 +1236,10 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                 onToggleRgbEnabled = {
                     rgbEnabled = it
                     KeyboardPrefs.setRgbEnabled(context, it)
+                    if (it && !reflectWaveEnabled) {
+                        reflectWaveEnabled = true
+                        KeyboardPrefs.setReflectWaveEnabled(context, true)
+                    }
                 },
                 appearance = appearance,
                 onSelectAppearance = {

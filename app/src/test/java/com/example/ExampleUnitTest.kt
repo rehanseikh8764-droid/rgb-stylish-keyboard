@@ -68,7 +68,8 @@ class ExampleUnitTest {
   @Test
   fun squareProportionsAndAppearance_areConfigured() {
     assertEquals(listOf(KeyboardAppearance.DARK, KeyboardAppearance.WHITE), KeyboardAppearance.entries)
-    assertTrue(KeyboardSize.STANDARD.keyRowHeightDp <= 40)
-    assertTrue(KeyboardSize.COMPACT.keyRowHeightDp < KeyboardSize.STANDARD.keyRowHeightDp)
+    assertTrue(KeyboardSize.COMPACT.keyRowHeightDp >= 48)
+    assertTrue(KeyboardSize.STANDARD.keyRowHeightDp > KeyboardSize.COMPACT.keyRowHeightDp)
+    assertTrue(KeyboardSize.TALL.keyRowHeightDp >= 60)
   }
 }

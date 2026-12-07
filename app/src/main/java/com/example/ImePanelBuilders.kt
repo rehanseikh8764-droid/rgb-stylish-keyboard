@@ -163,7 +163,6 @@ internal object ImePanelBuilders {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(pal.tileBg)
-                        setStroke((1 * density).toInt().coerceAtLeast(1), theme.accentInt)
                     }
                     layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt()).apply {
                         bottomMargin = (4 * density).toInt()
@@ -896,7 +895,7 @@ internal object ImePanelBuilders {
             }
 
             SettingsCategory.RGB_GLOW -> {
-                addToggle("RGB Lighting", "Turn all keyboard RGB glow & waves ON or OFF", KeyboardPrefs.isRgbEnabled(ctx), "rgb_master")
+                addToggle("RGB Lighting", "Turn typing ocean-wave lighting ON or OFF", KeyboardPrefs.isRgbEnabled(ctx), "rgb_master")
                 list.addView(TextView(ctx).apply {
                     text = "Keyboard Background Mode"
                     textSize = 11.5f
@@ -986,13 +985,33 @@ internal object ImePanelBuilders {
                     setPadding((4 * density).toInt(), (2 * density).toInt(), 0, (4 * density).toInt())
                 })
                 val thIdx = KeyboardPrefs.getThemeIndex(ctx)
+                val isWaveOff = !KeyboardPrefs.isReflectWaveEnabled(ctx) || !cb.getRgbEnabled()
                 val thScroll = HorizontalScrollView(ctx).apply {
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (36 * density).toInt())
                     isHorizontalScrollBarEnabled = false
                 }
                 val thInner = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                val offBgColor = if (isWaveOff) AndroidColor.parseColor("#2B2E3D") else pal.cardBg
+                thInner.addView(TextView(ctx).apply {
+                    text = "Off"
+                    textSize = 11f
+                    typeface = if (isWaveOff) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(if (isWaveOff) AndroidColor.WHITE else pal.textPrimary)
+                    gravity = Gravity.CENTER
+                    setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+                    background = pillBg(offBgColor, if (isWaveOff) theme.accentInt else pal.border, 8f, density)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        KeyboardPrefs.setReflectWaveEnabled(ctx, false)
+                        cb.onRefreshUi()
+                    }
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (32 * density).toInt()).apply {
+                        marginEnd = (5 * density).toInt()
+                    }
+                })
                 KeyboardThemes.all.forEachIndexed { idx, th ->
-                    val sel = idx == thIdx
+                    val sel = !isWaveOff && idx == thIdx
                     thInner.addView(TextView(ctx).apply {
                         text = th.name
                         textSize = 11f
@@ -1004,6 +1023,10 @@ internal object ImePanelBuilders {
                         isFocusable = true
                         setOnClickListener {
                             KeyboardPrefs.setThemeIndex(ctx, idx)
+                            KeyboardPrefs.setReflectWaveEnabled(ctx, true)
+                            if (!cb.getRgbEnabled()) {
+                                KeyboardPrefs.setRgbEnabled(ctx, true)
+                            }
                             cb.onRefreshUi()
                         }
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (32 * density).toInt()).apply {
