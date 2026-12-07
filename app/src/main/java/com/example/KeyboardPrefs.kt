@@ -21,9 +21,14 @@ enum class BorderGlowMode(val label: String, val previewHex: Long) {
 }
 
 enum class KeyboardSize(val label: String, val keyRowHeightDp: Int, val previewHeightDp: Int) {
-    COMPACT("Compact", 40, 294),
-    STANDARD("Standard", 46, 326),
-    TALL("Tall", 52, 358)
+    COMPACT("Compact", 35, 286),
+    STANDARD("Standard", 39, 312),
+    TALL("Tall", 44, 344)
+}
+
+enum class KeyboardAppearance(val label: String) {
+    DARK("Dark"),
+    WHITE("White")
 }
 
 enum class OneHandedMode(val label: String) {
@@ -195,6 +200,9 @@ object KeyboardPrefs {
     const val KEY_RECENT_SCREENSHOT_URI = "recent_screenshot_uri"
     const val KEY_RECENT_SCREENSHOT_LABEL = "recent_screenshot_label"
     const val KEY_RECENT_SCREENSHOT_TIME = "recent_screenshot_time"
+    const val KEY_RGB_ENABLED = "rgb_enabled"
+    const val KEY_APPEARANCE = "keyboard_appearance"
+    const val KEY_SPELL_CHECK_WAVE = "spell_check_wave_enabled"
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -352,6 +360,29 @@ object KeyboardPrefs {
             .remove(KEY_RECENT_SCREENSHOT_LABEL)
             .remove(KEY_RECENT_SCREENSHOT_TIME)
             .apply()
+    }
+
+    fun isRgbEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_RGB_ENABLED, true)
+
+    fun setRgbEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_RGB_ENABLED, enabled).apply()
+    }
+
+    fun getAppearance(context: Context): KeyboardAppearance {
+        val raw = prefs(context).getString(KEY_APPEARANCE, KeyboardAppearance.DARK.name)
+        return KeyboardAppearance.entries.firstOrNull { it.name == raw } ?: KeyboardAppearance.DARK
+    }
+
+    fun setAppearance(context: Context, appearance: KeyboardAppearance) {
+        prefs(context).edit().putString(KEY_APPEARANCE, appearance.name).apply()
+    }
+
+    fun isSpellCheckWaveEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SPELL_CHECK_WAVE, true)
+
+    fun setSpellCheckWaveEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SPELL_CHECK_WAVE, enabled).apply()
     }
 }
 

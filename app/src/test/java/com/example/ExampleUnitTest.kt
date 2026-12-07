@@ -64,4 +64,11 @@ class ExampleUnitTest {
     assertTrue(KeyboardDataBank.emojiCategories.size >= 9)
     assertTrue(KeyboardDataBank.allSymbolCategories.size >= 7)
   }
+
+  @Test
+  fun squareProportionsAndAppearance_areConfigured() {
+    assertEquals(listOf(KeyboardAppearance.DARK, KeyboardAppearance.WHITE), KeyboardAppearance.entries)
+    assertTrue(KeyboardSize.STANDARD.keyRowHeightDp <= 40)
+    assertTrue(KeyboardSize.COMPACT.keyRowHeightDp < KeyboardSize.STANDARD.keyRowHeightDp)
+  }
 }

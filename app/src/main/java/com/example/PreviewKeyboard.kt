@@ -100,6 +100,12 @@ fun InteractiveRgbKeyboardPreview(
     onSelectTheme: (Int) -> Unit,
     currentFontStyle: FontStyle,
     onSelectFontStyle: (FontStyle) -> Unit,
+    rgbEnabled: Boolean,
+    onToggleRgbEnabled: (Boolean) -> Unit,
+    appearance: KeyboardAppearance,
+    onSelectAppearance: (KeyboardAppearance) -> Unit,
+    spellCheckWaveEnabled: Boolean,
+    onToggleSpellCheckWave: (Boolean) -> Unit,
     glideTypingEnabled: Boolean,
     onToggleGlideTyping: (Boolean) -> Unit,
     autoSuggestionsEnabled: Boolean,
@@ -148,6 +154,17 @@ fun InteractiveRgbKeyboardPreview(
     val view = LocalView.current
     val density = LocalDensity.current
     val activeTheme = KeyboardThemes.all.getOrElse(currentThemeIndex) { KeyboardThemes.all[0] }
+    val isWhiteMode = appearance == KeyboardAppearance.WHITE
+    val rootBg = if (isWhiteMode) Color(0xFFECEEF2) else Color(0xFF0B0B0F)
+    val keyBg = if (isWhiteMode) Color(0xFFFFFFFF) else Color(0xFF1A1B22)
+    val specialBg = if (isWhiteMode) Color(0xFFD6DAE4) else Color(0xFF14151B)
+    val keyBorderColor = if (isWhiteMode) Color(0xFFC8CEDB) else Color(0xFF20222C)
+    val keyTextPrimary = if (isWhiteMode) Color(0xFF14161F) else Color.White
+    val keyTextSecondary = if (isWhiteMode) Color(0xFF5D6375) else Color(0xFF8A8D9A)
+    val toolbarIconTint = if (isWhiteMode) Color(0xFF2D3242) else Color(0xFFDADCE8)
+    val toolbarBtnBg = if (isWhiteMode) Color(0xFFDCE0EA) else Color(0xFF161820)
+    val popupBg = if (isWhiteMode) Color(0xFFFFFFFF) else Color(0xFF282A36)
+    val popupTextColor = if (isWhiteMode) Color(0xFF14161F) else Color.White
 
     var panelMode by remember { mutableStateOf(PreviewPanelMode.KEYBOARD) }
     var settingsStartCategory by remember { mutableStateOf(SettingsCategory.GENERAL) }
@@ -229,9 +246,9 @@ fun InteractiveRgbKeyboardPreview(
         lastTapTimeMs = nowMs
 
         val idx = tapColorCounter++
-        val colors = KeyboardThemes.nextTapWaveColorsInt(currentThemeIndex, idx, isRapidMultiTap).map { Color(it) }
         val accent = Color(KeyboardThemes.nextTapAccentInt(currentThemeIndex, idx))
-        if (reflectWaveEnabled) {
+        if (rgbEnabled && reflectWaveEnabled) {
+            val colors = KeyboardThemes.nextTapWaveColorsInt(currentThemeIndex, idx, isRapidMultiTap).map { Color(it) }
             val now = System.nanoTime()
             frameTimeNanos = now
             waves.add(ActiveRgbWave(nextWaveId++, center, now, colors, accent))
@@ -239,7 +256,7 @@ fun InteractiveRgbKeyboardPreview(
                 waves.removeAt(0)
             }
         }
-        return accent
+        return if (rgbEnabled) accent else activeTheme.accentColor
     }
 
     fun findLetterAt(pos: Offset): Pair<String, Rect>? {
@@ -273,7 +290,7 @@ fun InteractiveRgbKeyboardPreview(
         modifier = Modifier
             .fillMaxWidth()
             .height(effectiveTotalHeightDp)
-            .background(Color(0xFF0B0B0F))
+            .background(rootBg)
     ) {
         Box(
             modifier = Modifier
@@ -281,11 +298,11 @@ fun InteractiveRgbKeyboardPreview(
                 .fillMaxHeight()
                 .align(oneHandedAlignment)
                 .onGloballyPositioned { keyboardCoords = it }
-                .padding(horizontal = 3.dp, vertical = 4.dp)
+                .padding(horizontal = 2.dp, vertical = 3.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(3.5.dp)
+                verticalArrangement = Arrangement.spacedBy(2.5.dp)
             ) {
                 // 1. Dynamic Samsung-Style Top Toolbar (NO quick emoji strip below!)
                 if (panelMode == PreviewPanelMode.KEYBOARD) {
@@ -318,14 +335,14 @@ fun InteractiveRgbKeyboardPreview(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF161820))
+                                    .background(toolbarBtnBg)
                                     .clickable { onClearSuggestions() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                     contentDescription = "Toolbar",
-                                    tint = Color(0xFFB8BCC8),
+                                    tint = toolbarIconTint,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -342,7 +359,7 @@ fun InteractiveRgbKeyboardPreview(
                                             modifier = Modifier
                                                 .width(1.dp)
                                                 .height(18.dp)
-                                                .background(Color(0xFF2E3140))
+                                                .background(keyBorderColor)
                                         )
                                     }
                                     Box(
@@ -360,7 +377,7 @@ fun InteractiveRgbKeyboardPreview(
                                             text = cand ?: "",
                                             fontSize = 13.5.sp,
                                             fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (idx == 0) activeTheme.accentColor else Color.White,
+                                            color = if (idx == 0) activeTheme.accentColor else keyTextPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -374,7 +391,7 @@ fun InteractiveRgbKeyboardPreview(
                                     .weight(1f)
                                     .height(34.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF171A26))
+                                    .background(toolbarBtnBg)
                                     .border(0.9.dp, activeTheme.accentColor.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
                                     .clickable { onUploadScreenshot(recentScreenshotUri) }
                                     .padding(horizontal = 6.dp),
@@ -398,7 +415,7 @@ fun InteractiveRgbKeyboardPreview(
                                     text = "Screenshot • Tap to Upload",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
+                                    color = keyTextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -407,20 +424,20 @@ fun InteractiveRgbKeyboardPreview(
                                     modifier = Modifier
                                         .size(24.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF252838))
+                                        .background(specialBg)
                                         .clickable { onDismissScreenshot() },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.Default.Close,
                                         contentDescription = "Dismiss Screenshot",
-                                        tint = Color(0xFFD0D4E2),
+                                        tint = toolbarIconTint,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
                             }
                         } else {
-                            // Samsung-style 4 toolbar icons: Emoji | Translate/Mode | Clipboard | Settings
+                            // Samsung-style 4 clean toolbar vector icons (NO emojis)
                             ToolbarIconButton(
                                 modifier = Modifier.weight(1f),
                                 testTag = "kb_toolbar_emoji",
@@ -429,7 +446,7 @@ fun InteractiveRgbKeyboardPreview(
                                     panelMode = PreviewPanelMode.EMOJI
                                 }
                             ) {
-                                Icon(Icons.Default.EmojiEmotions, "Emojis", tint = Color(0xFFDADCE8), modifier = Modifier.size(20.dp))
+                                Icon(Icons.Default.EmojiEmotions, "Emojis", tint = toolbarIconTint, modifier = Modifier.size(20.dp))
                             }
                             ToolbarIconButton(
                                 modifier = Modifier.weight(1f),
@@ -446,7 +463,7 @@ fun InteractiveRgbKeyboardPreview(
                                     panelMode = PreviewPanelMode.CLIPBOARD
                                 }
                             ) {
-                                Icon(Icons.Default.ContentPaste, "Clipboard", tint = Color(0xFFDADCE8), modifier = Modifier.size(19.dp))
+                                Icon(Icons.Default.ContentPaste, "Clipboard", tint = toolbarIconTint, modifier = Modifier.size(19.dp))
                             }
                             ToolbarIconButton(
                                 modifier = Modifier.weight(1f),
@@ -456,7 +473,7 @@ fun InteractiveRgbKeyboardPreview(
                                     panelMode = PreviewPanelMode.SETTINGS
                                 }
                             ) {
-                                Icon(Icons.Default.Settings, "Settings", tint = Color(0xFFDADCE8), modifier = Modifier.size(19.dp))
+                                Icon(Icons.Default.Settings, "Settings", tint = toolbarIconTint, modifier = Modifier.size(19.dp))
                             }
                         }
 
@@ -465,10 +482,10 @@ fun InteractiveRgbKeyboardPreview(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .background(if (isListeningVoice) Color(0xFFE50014) else Color(0xFF1A1C26))
+                                .background(if (isListeningVoice) Color(0xFFE50014) else keyBg)
                                 .border(
                                     1.dp,
-                                    if (isListeningVoice) Color(0xFFFF2A40) else Color(0xFF2D3142),
+                                    if (isListeningVoice) Color(0xFFFF2A40) else keyBorderColor,
                                     CircleShape
                                 )
                                 .clickable { onMicClick() }
@@ -478,7 +495,7 @@ fun InteractiveRgbKeyboardPreview(
                             Icon(
                                 imageVector = Icons.Filled.Mic,
                                 contentDescription = if (isListeningVoice) "Stop Voice Input" else "Start Voice Input",
-                                tint = if (isListeningVoice) Color.White else Color(0xFFE6E8F0),
+                                tint = if (isListeningVoice) Color.White else toolbarIconTint,
                                 modifier = Modifier.size(17.dp)
                             )
                         }
@@ -488,7 +505,7 @@ fun InteractiveRgbKeyboardPreview(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF161820))
+                                .background(toolbarBtnBg)
                                 .clickable { panelMode = PreviewPanelMode.MORE_TOOLS }
                                 .testTag("kb_more_dots_button"),
                             contentAlignment = Alignment.Center
@@ -496,13 +513,13 @@ fun InteractiveRgbKeyboardPreview(
                             Icon(
                                 imageVector = Icons.Default.MoreHoriz,
                                 contentDescription = "More Tools",
-                                tint = Color(0xFFE6E8F0),
+                                tint = toolbarIconTint,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 } else {
-                    // Panel Header Bar
+                    // Panel Header Bar (100% vector icons — NO emoji glyphs)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -510,23 +527,25 @@ fun InteractiveRgbKeyboardPreview(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DashboardNavIcon("←", false, activeTheme.accentColor) { panelMode = PreviewPanelMode.KEYBOARD }
-                        DashboardNavIcon("😀", panelMode == PreviewPanelMode.EMOJI, activeTheme.accentColor) {
+                        DashboardNavIcon(label = "←", active = false, accentColor = activeTheme.accentColor, isWhiteMode = isWhiteMode) {
+                            panelMode = PreviewPanelMode.KEYBOARD
+                        }
+                        DashboardNavVectorIcon(Icons.Default.EmojiEmotions, "Emojis", panelMode == PreviewPanelMode.EMOJI, activeTheme.accentColor, isWhiteMode) {
                             syncRecentEmojis(); panelMode = PreviewPanelMode.EMOJI
                         }
-                        DashboardNavIcon("📋", panelMode == PreviewPanelMode.CLIPBOARD, activeTheme.accentColor) {
+                        DashboardNavVectorIcon(Icons.Default.ContentPaste, "Clipboard", panelMode == PreviewPanelMode.CLIPBOARD, activeTheme.accentColor, isWhiteMode) {
                             syncClipboardHistory(); panelMode = PreviewPanelMode.CLIPBOARD
                         }
-                        DashboardNavIcon("𝐀", panelMode == PreviewPanelMode.FONTS, activeTheme.accentColor, isSerif = true) {
+                        DashboardNavIcon(label = "𝐀", active = panelMode == PreviewPanelMode.FONTS, accentColor = activeTheme.accentColor, isWhiteMode = isWhiteMode, isSerif = true) {
                             panelMode = PreviewPanelMode.FONTS
                         }
-                        DashboardNavIcon("@#₹", panelMode == PreviewPanelMode.ALL_SYMBOLS, activeTheme.accentColor) {
+                        DashboardNavIcon(label = "@#₹", active = panelMode == PreviewPanelMode.ALL_SYMBOLS, accentColor = activeTheme.accentColor, isWhiteMode = isWhiteMode) {
                             panelMode = PreviewPanelMode.ALL_SYMBOLS
                         }
-                        DashboardNavIcon("⚙", panelMode == PreviewPanelMode.SETTINGS, activeTheme.accentColor) {
+                        DashboardNavVectorIcon(Icons.Default.Settings, "Settings", panelMode == PreviewPanelMode.SETTINGS, activeTheme.accentColor, isWhiteMode) {
                             panelMode = PreviewPanelMode.SETTINGS
                         }
-                        DashboardNavIcon("•••", panelMode == PreviewPanelMode.MORE_TOOLS, activeTheme.accentColor) {
+                        DashboardNavVectorIcon(Icons.Default.MoreHoriz, "More Tools", panelMode == PreviewPanelMode.MORE_TOOLS, activeTheme.accentColor, isWhiteMode) {
                             panelMode = PreviewPanelMode.MORE_TOOLS
                         }
                     }
@@ -537,24 +556,22 @@ fun InteractiveRgbKeyboardPreview(
                     when (panelMode) {
                         PreviewPanelMode.MORE_TOOLS -> MoreToolsPanel(
                             typingMode = typingMode,
+                            rgbEnabled = rgbEnabled,
+                            appearance = appearance,
                             keyboardSize = keyboardSize,
-                            oneHandedMode = oneHandedMode,
                             accentColor = activeTheme.accentColor,
                             onOpenModes = { panelMode = PreviewPanelMode.MODES },
                             onOpenFonts = { panelMode = PreviewPanelMode.FONTS },
                             onOpenAllSymbols = { panelMode = PreviewPanelMode.ALL_SYMBOLS },
                             onOpenTextEdit = { panelMode = PreviewPanelMode.TEXT_EDIT },
                             onOpenNumpad = { panelMode = PreviewPanelMode.NUMPAD },
-                            onCycleKeyboardSize = {
-                                val all = KeyboardSize.entries
-                                onSelectKeyboardSize(all[(all.indexOf(keyboardSize) + 1) % all.size])
+                            onToggleRgb = { onToggleRgbEnabled(!rgbEnabled) },
+                            onToggleAppearance = {
+                                val next = if (appearance == KeyboardAppearance.DARK) KeyboardAppearance.WHITE else KeyboardAppearance.DARK
+                                onSelectAppearance(next)
                             },
-                            onCycleOneHanded = {
-                                val all = OneHandedMode.entries
-                                onSelectOneHandedMode(all[(all.indexOf(oneHandedMode) + 1) % all.size])
-                            },
-                            onOpenRgbSettings = {
-                                settingsStartCategory = SettingsCategory.RGB_GLOW
+                            onOpenLayoutSettings = {
+                                settingsStartCategory = SettingsCategory.LAYOUT
                                 panelMode = PreviewPanelMode.SETTINGS
                             }
                         )
@@ -562,6 +579,7 @@ fun InteractiveRgbKeyboardPreview(
                         PreviewPanelMode.MODES -> ModesPanel(
                             typingMode = typingMode,
                             currentFontStyle = currentFontStyle,
+                            isWhiteMode = isWhiteMode,
                             accentColor = activeTheme.accentColor,
                             onSelectTypingMode = {
                                 onSelectTypingMode(it)
@@ -572,6 +590,7 @@ fun InteractiveRgbKeyboardPreview(
 
                         PreviewPanelMode.FONTS -> FontsAndDesignsPanel(
                             currentFontStyle = currentFontStyle,
+                            isWhiteMode = isWhiteMode,
                             accentColor = activeTheme.accentColor,
                             onSelectFontStyle = { style ->
                                 onSelectFontStyle(style)
@@ -587,12 +606,14 @@ fun InteractiveRgbKeyboardPreview(
                         )
 
                         PreviewPanelMode.ALL_SYMBOLS -> AllSymbolsPanel(
+                            isWhiteMode = isWhiteMode,
                             accentColor = activeTheme.accentColor,
                             onInsertSymbol = { sym -> onDirectTextInsert(sym) }
                         )
 
                         PreviewPanelMode.EMOJI -> CategorizedEmojiPanel(
                             recentEmojis = recentEmojis,
+                            isWhiteMode = isWhiteMode,
                             accentColor = activeTheme.accentColor,
                             onInsertEmoji = { em ->
                                 KeyboardPrefs.recordRecentEmoji(context, em)
@@ -605,17 +626,10 @@ fun InteractiveRgbKeyboardPreview(
                             clipHistory = clipHistory,
                             recentScreenshotUri = recentScreenshotUri,
                             recentScreenshotBitmap = screenshotBitmap,
+                            isWhiteMode = isWhiteMode,
                             accentColor = activeTheme.accentColor,
                             onPasteText = { onDirectTextInsert(it) },
-                            onCopyCurrent = {
-                                if (currentText.isNotEmpty()) {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("RGB Keyboard", currentText))
-                                    val updated = ScreenshotClipboardHelper.addClipItem(context, currentText)
-                                    clipHistory.clear()
-                                    clipHistory.addAll(updated)
-                                }
-                            },
+                            onSelectAll = onSelectAll,
                             onDeleteItem = { item ->
                                 val updated = ScreenshotClipboardHelper.removeClipItem(context, item)
                                 clipHistory.clear()
@@ -630,6 +644,7 @@ fun InteractiveRgbKeyboardPreview(
                         )
 
                         PreviewPanelMode.TEXT_EDIT -> TextEditingPanel(
+                            isWhiteMode = isWhiteMode,
                             accentColor = activeTheme.accentColor,
                             onMoveCursor = onMoveCursor,
                             onSelectAll = onSelectAll,
@@ -655,6 +670,12 @@ fun InteractiveRgbKeyboardPreview(
                             onSelectTypingMode = onSelectTypingMode,
                             currentThemeIndex = currentThemeIndex,
                             onSelectTheme = onSelectTheme,
+                            rgbEnabled = rgbEnabled,
+                            onToggleRgbEnabled = onToggleRgbEnabled,
+                            appearance = appearance,
+                            onSelectAppearance = onSelectAppearance,
+                            spellCheckWaveEnabled = spellCheckWaveEnabled,
+                            onToggleSpellCheckWave = onToggleSpellCheckWave,
                             glideTypingEnabled = glideTypingEnabled,
                             onToggleGlideTyping = onToggleGlideTyping,
                             autoSuggestionsEnabled = autoSuggestionsEnabled,
@@ -691,22 +712,24 @@ fun InteractiveRgbKeyboardPreview(
                             )
                             Column(
                                 modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 for ((ri, row) in numRows.withIndex()) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         for ((ci, k) in row.withIndex()) {
                                             KeyboardKeyCap(
                                                 keyId = "num_${ri}_$ci",
                                                 label = k,
                                                 hint = null,
-                                                bgColor = if (k == "⌫" || k == "⏎") Color(0xFF14151B) else Color(0xFF1A1B22),
-                                                textColor = if (k == "⏎") activeTheme.accentColor else Color.White,
+                                                bgColor = if (k == "⌫" || k == "⏎") specialBg else keyBg,
+                                                borderColor = keyBorderColor,
+                                                textColor = if (k == "⏎") activeTheme.accentColor else keyTextPrimary,
+                                                hintColor = keyTextSecondary,
                                                 modifier = Modifier.weight(1f),
                                                 keyboardCoordsProvider = { keyboardCoords },
                                                 onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -737,7 +760,7 @@ fun InteractiveRgbKeyboardPreview(
 
                             Column(
                                 modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(3.5.dp)
+                                verticalArrangement = Arrangement.spacedBy(2.5.dp)
                             ) {
                                 // Letter / Symbol Rows wrapped with Glide Swipe detection (pivot + corner tracking)
                                 Column(
@@ -813,7 +836,7 @@ fun InteractiveRgbKeyboardPreview(
                                                 }
                                             }
                                         },
-                                    verticalArrangement = Arrangement.spacedBy(3.5.dp)
+                                    verticalArrangement = Arrangement.spacedBy(2.5.dp)
                                 ) {
                                     // Row 0: Dedicated Number Row (or Symbol Page Row 1)
                                     if (numberRowEnabled || isSymbolsMode) {
@@ -830,7 +853,7 @@ fun InteractiveRgbKeyboardPreview(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(if (isSymbolsMode) rowH else (rowH * 0.88f)),
-                                            horizontalArrangement = Arrangement.spacedBy(2.5.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             for (i in row0.indices) {
                                                 val k = row0[i]
@@ -839,6 +862,10 @@ fun InteractiveRgbKeyboardPreview(
                                                     label = k,
                                                     hint = null,
                                                     fontSizeSp = if (isSymbolsMode) 17 else 15,
+                                                    bgColor = keyBg,
+                                                    borderColor = keyBorderColor,
+                                                    textColor = keyTextPrimary,
+                                                    hintColor = keyTextSecondary,
                                                     modifier = Modifier.weight(1f),
                                                     keyboardCoordsProvider = { keyboardCoords },
                                                     onBoundsChanged = { id, rect ->
@@ -882,7 +909,7 @@ fun InteractiveRgbKeyboardPreview(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(rowH),
-                                        horizontalArrangement = Arrangement.spacedBy(2.5.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         for (i in row1.indices) {
                                             val k = row1[i]
@@ -890,6 +917,10 @@ fun InteractiveRgbKeyboardPreview(
                                                 keyId = "r1_$i",
                                                 label = k,
                                                 hint = if (!isSymbolsMode && !numberRowEnabled) hints[i] else null,
+                                                bgColor = keyBg,
+                                                borderColor = keyBorderColor,
+                                                textColor = keyTextPrimary,
+                                                hintColor = keyTextSecondary,
                                                 modifier = Modifier.weight(1f),
                                                 keyboardCoordsProvider = { keyboardCoords },
                                                 onBoundsChanged = { id, rect ->
@@ -912,7 +943,7 @@ fun InteractiveRgbKeyboardPreview(
                                         }
                                     }
 
-                                    // Row 2: ASDFGHJKL (with Samsung inset) or Symbol Page Row 3
+                                    // Row 2: ASDFGHJKL (wider square-ish boxes) or Symbol Page Row 3
                                     val row2 = if (isSymbolsMode) {
                                         when (symbolPage) {
                                             0 -> KeyboardDataBank.symbolPage1Row3
@@ -929,8 +960,8 @@ fun InteractiveRgbKeyboardPreview(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(rowH)
-                                            .padding(horizontal = if (isSymbolsMode) 0.dp else 14.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(2.5.dp)
+                                            .padding(horizontal = if (isSymbolsMode) 0.dp else 5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         if (isSymbolsMode) {
                                             // Page indicator/toggle key on left of row 3 in symbols mode
@@ -939,8 +970,10 @@ fun InteractiveRgbKeyboardPreview(
                                                 label = "${symbolPage + 1}/3",
                                                 hint = null,
                                                 fontSizeSp = 12,
-                                                bgColor = Color(0xFF14151B),
+                                                bgColor = specialBg,
+                                                borderColor = keyBorderColor,
                                                 textColor = activeTheme.accentColor,
+                                                hintColor = keyTextSecondary,
                                                 modifier = Modifier.weight(1.3f),
                                                 keyboardCoordsProvider = { keyboardCoords },
                                                 onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -960,6 +993,10 @@ fun InteractiveRgbKeyboardPreview(
                                                 keyId = "r2_$i",
                                                 label = k,
                                                 hint = null,
+                                                bgColor = keyBg,
+                                                borderColor = keyBorderColor,
+                                                textColor = keyTextPrimary,
+                                                hintColor = keyTextSecondary,
                                                 modifier = Modifier.weight(1f),
                                                 keyboardCoordsProvider = { keyboardCoords },
                                                 onBoundsChanged = { id, rect ->
@@ -986,8 +1023,10 @@ fun InteractiveRgbKeyboardPreview(
                                                 label = "All",
                                                 hint = null,
                                                 fontSizeSp = 12,
-                                                bgColor = Color(0xFF14151B),
+                                                bgColor = specialBg,
+                                                borderColor = keyBorderColor,
                                                 textColor = activeTheme.accentColor,
+                                                hintColor = keyTextSecondary,
                                                 modifier = Modifier.weight(1.3f),
                                                 keyboardCoordsProvider = { keyboardCoords },
                                                 onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -1016,15 +1055,18 @@ fun InteractiveRgbKeyboardPreview(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(rowH),
-                                        horizontalArrangement = Arrangement.spacedBy(2.5.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         KeyboardKeyCap(
                                             keyId = "r3_shift",
                                             label = if (isSymbolsMode) "${symbolPage + 1}/3" else if (isUppercase) "⇧" else "⬆",
                                             hint = null,
                                             fontSizeSp = if (isSymbolsMode) 12 else 17,
-                                            bgColor = Color(0xFF14151B),
-                                            modifier = Modifier.weight(1.35f),
+                                            bgColor = specialBg,
+                                            borderColor = keyBorderColor,
+                                            textColor = keyTextPrimary,
+                                            hintColor = keyTextSecondary,
+                                            modifier = Modifier.weight(1.3f),
                                             keyboardCoordsProvider = { keyboardCoords },
                                             onBoundsChanged = { id, rect -> keyRects[id] = rect },
                                             onPressDown = { rect ->
@@ -1045,6 +1087,10 @@ fun InteractiveRgbKeyboardPreview(
                                                 keyId = "r3_$i",
                                                 label = k,
                                                 hint = null,
+                                                bgColor = keyBg,
+                                                borderColor = keyBorderColor,
+                                                textColor = keyTextPrimary,
+                                                hintColor = keyTextSecondary,
                                                 modifier = Modifier.weight(1f),
                                                 keyboardCoordsProvider = { keyboardCoords },
                                                 onBoundsChanged = { id, rect ->
@@ -1069,8 +1115,11 @@ fun InteractiveRgbKeyboardPreview(
                                             keyId = "r3_del",
                                             label = "⌫",
                                             hint = null,
-                                            bgColor = Color(0xFF14151B),
-                                            modifier = Modifier.weight(1.35f),
+                                            bgColor = specialBg,
+                                            borderColor = keyBorderColor,
+                                            textColor = keyTextPrimary,
+                                            hintColor = keyTextSecondary,
+                                            modifier = Modifier.weight(1.3f),
                                             keyboardCoordsProvider = { keyboardCoords },
                                             onBoundsChanged = { id, rect -> keyRects[id] = rect },
                                             onPressDown = { rect ->
@@ -1085,19 +1134,22 @@ fun InteractiveRgbKeyboardPreview(
                                     }
                                 }
 
-                                // Row 4: !#1 | Mode 🌐 | , | Space | . | ⏎ (Samsung bottom row)
+                                // Row 4: !#1 | Mode | , | Space | . | ⏎ (Samsung bottom row)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(rowH),
-                                    horizontalArrangement = Arrangement.spacedBy(2.5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     KeyboardKeyCap(
                                         keyId = "r4_sym",
                                         label = if (isSymbolsMode) "ABC" else "!#1",
                                         hint = null,
                                         fontSizeSp = 13,
-                                        bgColor = Color(0xFF14151B),
+                                        bgColor = specialBg,
+                                        borderColor = keyBorderColor,
+                                        textColor = keyTextPrimary,
+                                        hintColor = keyTextSecondary,
                                         modifier = Modifier.weight(1.25f),
                                         keyboardCoordsProvider = { keyboardCoords },
                                         onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -1118,8 +1170,10 @@ fun InteractiveRgbKeyboardPreview(
                                         label = typingMode.shortBadge,
                                         hint = null,
                                         fontSizeSp = 13,
-                                        bgColor = Color(0xFF14151B),
+                                        bgColor = specialBg,
+                                        borderColor = keyBorderColor,
                                         textColor = activeTheme.accentColor,
+                                        hintColor = keyTextSecondary,
                                         modifier = Modifier.weight(0.95f),
                                         keyboardCoordsProvider = { keyboardCoords },
                                         onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -1140,7 +1194,10 @@ fun InteractiveRgbKeyboardPreview(
                                         label = ",",
                                         hint = null,
                                         fontSizeSp = 18,
-                                        bgColor = Color(0xFF14151B),
+                                        bgColor = specialBg,
+                                        borderColor = keyBorderColor,
+                                        textColor = keyTextPrimary,
+                                        hintColor = keyTextSecondary,
                                         modifier = Modifier.weight(0.85f),
                                         keyboardCoordsProvider = { keyboardCoords },
                                         onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -1163,7 +1220,10 @@ fun InteractiveRgbKeyboardPreview(
                                         label = spaceLabel,
                                         hint = null,
                                         fontSizeSp = 12,
-                                        textColor = Color(0xFF9A9DAA),
+                                        bgColor = keyBg,
+                                        borderColor = keyBorderColor,
+                                        textColor = keyTextSecondary,
+                                        hintColor = keyTextSecondary,
                                         modifier = Modifier.weight(3.55f),
                                         keyboardCoordsProvider = { keyboardCoords },
                                         onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -1182,7 +1242,10 @@ fun InteractiveRgbKeyboardPreview(
                                         label = ".",
                                         hint = null,
                                         fontSizeSp = 18,
-                                        bgColor = Color(0xFF14151B),
+                                        bgColor = specialBg,
+                                        borderColor = keyBorderColor,
+                                        textColor = keyTextPrimary,
+                                        hintColor = keyTextSecondary,
                                         modifier = Modifier.weight(0.85f),
                                         keyboardCoordsProvider = { keyboardCoords },
                                         onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -1200,8 +1263,10 @@ fun InteractiveRgbKeyboardPreview(
                                         label = "⏎",
                                         hint = null,
                                         fontSizeSp = 18,
-                                        bgColor = Color(0xFF14151B),
+                                        bgColor = specialBg,
+                                        borderColor = keyBorderColor,
                                         textColor = activeTheme.accentColor,
+                                        hintColor = keyTextSecondary,
                                         modifier = Modifier.weight(1.4f),
                                         keyboardCoordsProvider = { keyboardCoords },
                                         onBoundsChanged = { id, rect -> keyRects[id] = rect },
@@ -1236,7 +1301,7 @@ fun InteractiveRgbKeyboardPreview(
                 }
 
                 if (activeKeys.isNotEmpty() && size.width > 0f && (panelMode == PreviewPanelMode.KEYBOARD || panelMode == PreviewPanelMode.NUMPAD)) {
-                    if (borderGlowMode != BorderGlowMode.OFF) {
+                    if (rgbEnabled && borderGlowMode != BorderGlowMode.OFF) {
                         val glowColors = KeyboardThemes.borderColorsForMode(borderGlowMode).map { Color(it) }
                         if (borderGlowMode == BorderGlowMode.RAINBOW && glowColors.isNotEmpty()) {
                             val spanW = size.width * 1.35f
@@ -1274,7 +1339,7 @@ fun InteractiveRgbKeyboardPreview(
                         }
                     }
 
-                    if (reflectWaveEnabled) {
+                    if (rgbEnabled && reflectWaveEnabled) {
                         for (wave in waves) {
                             val elapsed = (now - wave.startTimeNanos).coerceAtLeast(0L).toFloat()
                             if (elapsed >= waveDurationNanos) continue
@@ -1327,15 +1392,17 @@ fun InteractiveRgbKeyboardPreview(
                         }
                     }
 
-                    pressedKeyRect?.let { r ->
-                        drawRoundRect(
-                            color = pressedAccentColor,
-                            topLeft = r.topLeft,
-                            size = Size(r.width, r.height),
-                            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                            alpha = 0.85f,
-                            style = Stroke(width = borderStrokePx * 1.25f)
-                        )
+                    if (rgbEnabled) {
+                        pressedKeyRect?.let { r ->
+                            drawRoundRect(
+                                color = pressedAccentColor,
+                                topLeft = r.topLeft,
+                                size = Size(r.width, r.height),
+                                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                                alpha = 0.85f,
+                                style = Stroke(width = borderStrokePx * 1.25f)
+                            )
+                        }
                     }
 
                     if (glideTrail.size >= 2) {
@@ -1384,11 +1451,11 @@ fun InteractiveRgbKeyboardPreview(
                         .zIndex(10f)
                         .offset { IntOffset(targetX.roundToInt(), targetY.roundToInt()) }
                         .size(44.dp, 50.dp)
-                        .background(Color(0xFF282A36), RoundedCornerShape(9.dp))
-                        .border(0.9.dp, pressedAccentColor, RoundedCornerShape(9.dp)),
+                        .background(popupBg, RoundedCornerShape(9.dp))
+                        .border(0.9.dp, if (rgbEnabled) pressedAccentColor else keyBorderColor, RoundedCornerShape(9.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = popupLabel, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(text = popupLabel, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = popupTextColor)
                 }
             }
         }
@@ -1419,15 +1486,18 @@ private fun RowScope.DashboardNavIcon(
     label: String,
     active: Boolean,
     accentColor: Color,
+    isWhiteMode: Boolean,
     isSerif: Boolean = false,
     onClick: () -> Unit
 ) {
+    val inactiveTint = if (isWhiteMode) Color(0xFF2B3040) else Color(0xFFE6E8F0)
+    val activeBg = if (isWhiteMode) Color(0xFFFFFFFF) else Color(0xFF1E222E)
     Box(
         modifier = Modifier
             .weight(1f)
             .height(32.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (active) Color(0xFF1E222E) else Color.Transparent)
+            .background(if (active) activeBg else Color.Transparent)
             .then(if (active) Modifier.border(0.9.dp, accentColor, RoundedCornerShape(8.dp)) else Modifier)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
@@ -1436,8 +1506,38 @@ private fun RowScope.DashboardNavIcon(
             text = label,
             fontSize = if (isSerif) 16.sp else 13.5.sp,
             fontFamily = if (isSerif) FontFamily.Serif else FontFamily.Default,
-            color = if (active) accentColor else Color(0xFFE6E8F0),
+            color = if (active) accentColor else inactiveTint,
             maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun RowScope.DashboardNavVectorIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    accentColor: Color,
+    isWhiteMode: Boolean,
+    onClick: () -> Unit
+) {
+    val inactiveTint = if (isWhiteMode) Color(0xFF2B3040) else Color(0xFFE6E8F0)
+    val activeBg = if (isWhiteMode) Color(0xFFFFFFFF) else Color(0xFF1E222E)
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .height(32.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) activeBg else Color.Transparent)
+            .then(if (active) Modifier.border(0.9.dp, accentColor, RoundedCornerShape(8.dp)) else Modifier)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (active) accentColor else inactiveTint,
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -1450,7 +1550,9 @@ private fun KeyboardKeyCap(
     modifier: Modifier = Modifier,
     fontSizeSp: Int = 18,
     bgColor: Color = Color(0xFF1A1B22),
+    borderColor: Color = Color(0xFF20222C),
     textColor: Color = Color.White,
+    hintColor: Color = Color(0xFF8A8D9A),
     registerBounds: Boolean = true,
     keyboardCoordsProvider: () -> LayoutCoordinates?,
     onBoundsChanged: (String, Rect) -> Unit,
@@ -1483,9 +1585,9 @@ private fun KeyboardKeyCap(
                 localRect = rect
                 onBoundsChanged(keyId, rect)
             }
-            .clip(RoundedCornerShape(6.5.dp))
+            .clip(RoundedCornerShape(7.dp))
             .background(bgColor)
-            .border(0.6.dp, Color(0xFF20222C), RoundedCornerShape(6.5.dp))
+            .border(0.75.dp, borderColor, RoundedCornerShape(7.dp))
             .pointerInput(keyId, label, onDragCursorSteps != null) {
                 val dragStartXPx = with(density) { 12.dp.toPx() }
                 val dragStartYPx = with(density) { 20.dp.toPx() }
@@ -1555,7 +1657,7 @@ private fun KeyboardKeyCap(
             Text(
                 text = hint,
                 fontSize = 8.5.sp,
-                color = Color(0xFF8A8D9A),
+                color = hintColor,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 3.5.dp, top = 1.dp)

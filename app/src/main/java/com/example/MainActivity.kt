@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -49,14 +50,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +76,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.theme.MyApplicationTheme
+import kotlin.math.PI
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,6 +121,9 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
     var numberRowEnabled by remember { mutableStateOf(KeyboardPrefs.isNumberRowEnabled(context)) }
     var keyboardSize by remember { mutableStateOf(KeyboardPrefs.getKeyboardSize(context)) }
     var oneHandedMode by remember { mutableStateOf(KeyboardPrefs.getOneHandedMode(context)) }
+    var rgbEnabled by remember { mutableStateOf(KeyboardPrefs.isRgbEnabled(context)) }
+    var appearance by remember { mutableStateOf(KeyboardPrefs.getAppearance(context)) }
+    var spellCheckWaveEnabled by remember { mutableStateOf(KeyboardPrefs.isSpellCheckWaveEnabled(context)) }
 
     var recentScreenshotUri by remember { mutableStateOf(KeyboardPrefs.getRecentScreenshotUri(context)) }
     val uploadedScreenshots = remember { mutableStateListOf<Pair<String, Bitmap?>>() }
@@ -154,6 +168,9 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 ScreenshotClipboardHelper.syncPrimaryClip(context)
                 recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+                rgbEnabled = KeyboardPrefs.isRgbEnabled(context)
+                appearance = KeyboardPrefs.getAppearance(context)
+                spellCheckWaveEnabled = KeyboardPrefs.isSpellCheckWaveEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -635,6 +652,16 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
 
                         SettingsCategory.TYPING -> {
                             AppSettingSwitchRow(
+                                title = "Red Spell-Check Wave",
+                                subtitle = "Show designing red wavy underline beneath every word",
+                                checked = spellCheckWaveEnabled,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                spellCheckWaveEnabled = it
+                                KeyboardPrefs.setSpellCheckWaveEnabled(context, it)
+                            }
+
+                            AppSettingSwitchRow(
                                 title = "Glide Typing (Swipe)",
                                 subtitle = "Accurate start-to-end swipe across keys",
                                 checked = glideTypingEnabled,
@@ -686,6 +713,46 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                         }
 
                         SettingsCategory.RGB_GLOW -> {
+                            AppSettingSwitchRow(
+                                title = "RGB Lighting",
+                                subtitle = "Master toggle to turn keyboard RGB glow & waves ON or OFF",
+                                checked = rgbEnabled,
+                                accentColor = activeTheme.accentColor
+                            ) {
+                                rgbEnabled = it
+                                KeyboardPrefs.setRgbEnabled(context, it)
+                            }
+
+                            Text("Keyboard Background Mode", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2C6D6))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                for (ap in KeyboardAppearance.entries) {
+                                    val selected = ap == appearance
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (selected) activeTheme.accentColor else Color(0xFF1A1B24))
+                                            .border(0.8.dp, if (selected) activeTheme.accentColor else Color(0xFF2C2F3E), RoundedCornerShape(9.dp))
+                                            .clickable {
+                                                appearance = ap
+                                                KeyboardPrefs.setAppearance(context, ap)
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "${ap.label} Mode",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected && activeTheme.accentColor == Color(0xFFFFD000)) Color.Black else Color.White
+                                        )
+                                    }
+                                }
+                            }
+
                             AppSettingSwitchRow(
                                 title = "Tap Reflect Wave",
                                 subtitle = "Deep Red → Blue → Green → Yellow wave across key borders",
@@ -960,30 +1027,102 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                         }
                     }
 
-                    OutlinedTextField(
-                        value = testTextValue,
-                        onValueChange = { testTextValue = it },
-                        placeholder = {
-                            Text(
-                                "Type or swipe here (e.g. A-F-T-A-B, Bha) to test RGB Keyboard...",
-                                color = Color(0xFF6E7280),
-                                fontSize = 12.sp
-                            )
-                        },
+                    var testTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+                    val testBoxBg = if (appearance == KeyboardAppearance.WHITE) Color(0xFFFFFFFF) else Color(0xFF0E1017)
+                    val testBoxTextColor = if (appearance == KeyboardAppearance.WHITE) Color(0xFF14161F) else Color.White
+                    val testBoxPlaceholderColor = if (appearance == KeyboardAppearance.WHITE) Color(0xFF7B8296) else Color(0xFF6E7280)
+                    val testBoxBorder = if (appearance == KeyboardAppearance.WHITE) Color(0xFFC8CEDB) else activeTheme.accentColor.copy(alpha = 0.7f)
+
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 72.dp, max = 112.dp)
-                            .testTag("test_typing_input"),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = activeTheme.accentColor,
-                            unfocusedBorderColor = Color(0xFF262938),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedContainerColor = Color(0xFF0E1017),
-                            unfocusedContainerColor = Color(0xFF0E1017)
+                            .heightIn(min = 76.dp, max = 120.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(testBoxBg)
+                            .border(1.dp, testBoxBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        if (testTextValue.text.isEmpty()) {
+                            Text(
+                                text = "Type or swipe here (e.g. A-F-T-A-B, Bha) to test RGB Keyboard...",
+                                color = testBoxPlaceholderColor,
+                                fontSize = 13.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = testTextValue,
+                            onValueChange = { testTextValue = it },
+                            textStyle = TextStyle(
+                                color = testBoxTextColor,
+                                fontSize = 16.sp,
+                                lineHeight = 26.sp,
+                                fontWeight = FontWeight.Normal
+                            ),
+                            cursorBrush = SolidColor(activeTheme.accentColor),
+                            onTextLayout = { testTextLayout = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("test_typing_input")
+                                .drawBehind {
+                                    val layout = testTextLayout ?: return@drawBehind
+                                    val rawText = testTextValue.text
+                                    if (!spellCheckWaveEnabled || rawText.isEmpty()) return@drawBehind
+
+                                    val wordRegex = Regex("\\S+")
+                                    val wavelength = 6.2.dp.toPx()
+                                    val amplitude = 2.0.dp.toPx()
+                                    val waveStroke = 1.65.dp.toPx()
+                                    val waveOffsetY = 3.6.dp.toPx()
+                                    val stepPx = 1.5.dp.toPx().coerceAtLeast(2f)
+
+                                    for (match in wordRegex.findAll(rawText)) {
+                                        val wStart = match.range.first
+                                        val wEndExclusive = (match.range.last + 1).coerceAtMost(rawText.length)
+                                        if (wStart >= wEndExclusive) continue
+
+                                        val firstLine = layout.getLineForOffset(wStart)
+                                        val lastLine = layout.getLineForOffset((wEndExclusive - 1).coerceAtLeast(wStart))
+                                        for (line in firstLine..lastLine) {
+                                            val segStart = maxOf(wStart, layout.getLineStart(line))
+                                            val segEnd = minOf(wEndExclusive, layout.getLineEnd(line, visibleEnd = true))
+                                            if (segEnd <= segStart) continue
+
+                                            var minLeft = Float.MAX_VALUE
+                                            var maxRight = 0f
+                                            for (idx in segStart until segEnd) {
+                                                val box = layout.getBoundingBox(idx)
+                                                if (box.width > 0f || box.left > 0f) {
+                                                    if (box.left < minLeft) minLeft = box.left
+                                                    if (box.right > maxRight) maxRight = box.right
+                                                }
+                                            }
+                                            if (minLeft == Float.MAX_VALUE || maxRight <= minLeft) continue
+
+                                            val baseY = (layout.getLineBaseline(line) + waveOffsetY)
+                                                .coerceAtMost(layout.getLineBottom(line) - amplitude - 0.5f)
+                                            val path = Path()
+                                            var x = minLeft
+                                            path.moveTo(x, baseY)
+                                            while (x < maxRight) {
+                                                x = (x + stepPx).coerceAtMost(maxRight)
+                                                val angle = ((x - minLeft) / wavelength) * 2.0 * PI
+                                                val y = baseY - (sin(angle) * amplitude).toFloat()
+                                                path.lineTo(x, y)
+                                            }
+                                            drawPath(
+                                                path = path,
+                                                color = Color(0xFFFF0018),
+                                                style = Stroke(
+                                                    width = waveStroke,
+                                                    cap = StrokeCap.Round,
+                                                    join = StrokeJoin.Round
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
                         )
-                    )
+                    }
                 }
             }
 
@@ -1008,6 +1147,21 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                 onSelectFontStyle = { style ->
                     currentFontStyle = style
                     KeyboardPrefs.setFontStyle(context, style)
+                },
+                rgbEnabled = rgbEnabled,
+                onToggleRgbEnabled = {
+                    rgbEnabled = it
+                    KeyboardPrefs.setRgbEnabled(context, it)
+                },
+                appearance = appearance,
+                onSelectAppearance = {
+                    appearance = it
+                    KeyboardPrefs.setAppearance(context, it)
+                },
+                spellCheckWaveEnabled = spellCheckWaveEnabled,
+                onToggleSpellCheckWave = {
+                    spellCheckWaveEnabled = it
+                    KeyboardPrefs.setSpellCheckWaveEnabled(context, it)
                 },
                 glideTypingEnabled = glideTypingEnabled,
                 onToggleGlideTyping = {

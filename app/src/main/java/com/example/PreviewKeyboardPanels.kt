@@ -40,30 +40,63 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private data class PanelPalette(
+    val cardBg: Color,
+    val selectedBg: Color,
+    val tileBg: Color,
+    val border: Color,
+    val textPrimary: Color,
+    val textSecondary: Color
+)
+
+private fun panelPalette(isWhiteMode: Boolean): PanelPalette {
+    return if (isWhiteMode) {
+        PanelPalette(
+            cardBg = Color(0xFFFFFFFF),
+            selectedBg = Color(0xFFE7EEFA),
+            tileBg = Color(0xFFF3F5F9),
+            border = Color(0xFFD0D5E0),
+            textPrimary = Color(0xFF14161F),
+            textSecondary = Color(0xFF5D6375)
+        )
+    } else {
+        PanelPalette(
+            cardBg = Color(0xFF161822),
+            selectedBg = Color(0xFF1D2332),
+            tileBg = Color(0xFF212433),
+            border = Color(0xFF282B3B),
+            textPrimary = Color.White,
+            textSecondary = Color(0xFF9DA2B3)
+        )
+    }
+}
+
 @Composable
 internal fun MoreToolsPanel(
     typingMode: TypingMode,
+    rgbEnabled: Boolean,
+    appearance: KeyboardAppearance,
     keyboardSize: KeyboardSize,
-    oneHandedMode: OneHandedMode,
     accentColor: Color,
     onOpenModes: () -> Unit,
     onOpenFonts: () -> Unit,
     onOpenAllSymbols: () -> Unit,
     onOpenTextEdit: () -> Unit,
     onOpenNumpad: () -> Unit,
-    onCycleKeyboardSize: () -> Unit,
-    onCycleOneHanded: () -> Unit,
-    onOpenRgbSettings: () -> Unit
+    onToggleRgb: () -> Unit,
+    onToggleAppearance: () -> Unit,
+    onOpenLayoutSettings: () -> Unit
 ) {
+    val pal = panelPalette(appearance == KeyboardAppearance.WHITE)
     val tools = listOf(
         Triple("A⇄अ", "Modes\n${typingMode.shortBadge}", onOpenModes),
         Triple("𝐀", "Stylish\nFonts", onOpenFonts),
         Triple("@#₹", "All\nSymbols", onOpenAllSymbols),
         Triple("✥", "Text\nEditing", onOpenTextEdit),
         Triple("1234", "Num\nPad", onOpenNumpad),
-        Triple("↕", "Size\n${keyboardSize.label}", onCycleKeyboardSize),
-        Triple("◧", "One-Hand\n${oneHandedMode.label}", onCycleOneHanded),
-        Triple("🎨", "RGB\nThemes", onOpenRgbSettings)
+        Triple("RGB", if (rgbEnabled) "RGB\nON" else "RGB\nOFF", onToggleRgb),
+        Triple(if (appearance == KeyboardAppearance.WHITE) "☀" else "☾", "${appearance.label}\nMode", onToggleAppearance),
+        Triple("↕", "Size\n${keyboardSize.label}", onOpenLayoutSettings)
     )
 
     Column(
@@ -85,8 +118,8 @@ internal fun MoreToolsPanel(
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF161822))
-                            .border(0.75.dp, Color(0xFF282B3B), RoundedCornerShape(12.dp))
+                            .background(pal.cardBg)
+                            .border(0.75.dp, pal.border, RoundedCornerShape(12.dp))
                             .clickable { action() }
                             .padding(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -96,18 +129,18 @@ internal fun MoreToolsPanel(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF212433))
-                                .border(0.8.dp, accentColor.copy(alpha = 0.45f), CircleShape),
+                                .background(pal.tileBg)
+                                .border(0.8.dp, accentColor.copy(alpha = 0.55f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(text = icon, fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(text = icon, fontSize = if (icon == "RGB") 11.5.sp else 15.sp, color = pal.textPrimary, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = title,
                             fontSize = 10.sp,
                             lineHeight = 12.sp,
-                            color = Color(0xFFD0D4E2),
+                            color = pal.textSecondary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -123,10 +156,12 @@ internal fun MoreToolsPanel(
 internal fun ModesPanel(
     typingMode: TypingMode,
     currentFontStyle: FontStyle,
+    isWhiteMode: Boolean,
     accentColor: Color,
     onSelectTypingMode: (TypingMode) -> Unit,
     onOpenFonts: () -> Unit
 ) {
+    val pal = panelPalette(isWhiteMode)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -144,6 +179,7 @@ internal fun ModesPanel(
                 line1 = "dog → डॉग",
                 line2 = "cat → कैट",
                 selected = typingMode == TypingMode.HINGLISH_TO_HINDI,
+                pal = pal,
                 accentColor = accentColor,
                 modifier = Modifier.weight(1f)
             ) { onSelectTypingMode(TypingMode.HINGLISH_TO_HINDI) }
@@ -153,6 +189,7 @@ internal fun ModesPanel(
                 line1 = "kya haal hai",
                 line2 = "→ How are you?",
                 selected = typingMode == TypingMode.HINGLISH_TO_ENGLISH,
+                pal = pal,
                 accentColor = accentColor,
                 modifier = Modifier.weight(1f)
             ) { onSelectTypingMode(TypingMode.HINGLISH_TO_ENGLISH) }
@@ -168,6 +205,7 @@ internal fun ModesPanel(
                 line1 = "q w e r t y",
                 line2 = "Glide & Suggest",
                 selected = typingMode == TypingMode.ENGLISH,
+                pal = pal,
                 accentColor = accentColor,
                 modifier = Modifier.weight(1f)
             ) { onSelectTypingMode(TypingMode.ENGLISH) }
@@ -177,6 +215,7 @@ internal fun ModesPanel(
                 line1 = "𝐁𝐨𝐥𝐝  𝐼𝑡𝑎𝑙𝑖𝑐",
                 line2 = "𝔊𝔬𝔱𝔥𝔦𝔠  🅑🅤🅑🅑🅛🅔",
                 selected = currentFontStyle != FontStyle.NORMAL,
+                pal = pal,
                 accentColor = accentColor,
                 modifier = Modifier.weight(1f)
             ) { onOpenFonts() }
@@ -190,6 +229,7 @@ private fun ModeTileCard(
     line1: String,
     line2: String,
     selected: Boolean,
+    pal: PanelPalette,
     accentColor: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -198,10 +238,10 @@ private fun ModeTileCard(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Color(0xFF1D2332) else Color(0xFF161822))
+            .background(if (selected) pal.selectedBg else pal.cardBg)
             .border(
                 if (selected) 1.3.dp else 0.75.dp,
-                if (selected) accentColor else Color(0xFF2B2E3D),
+                if (selected) accentColor else pal.border,
                 RoundedCornerShape(10.dp)
             )
             .clickable { onClick() }
@@ -209,9 +249,9 @@ private fun ModeTileCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(text = title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        Text(text = title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = pal.textPrimary, maxLines = 1)
         Spacer(Modifier.height(4.dp))
-        Text(text = line1, fontSize = 11.sp, color = Color(0xFFD0D4E2), maxLines = 1)
+        Text(text = line1, fontSize = 11.sp, color = pal.textSecondary, maxLines = 1)
         Text(text = line2, fontSize = 10.5.sp, color = accentColor, maxLines = 1)
     }
 }
@@ -219,10 +259,12 @@ private fun ModeTileCard(
 @Composable
 internal fun FontsAndDesignsPanel(
     currentFontStyle: FontStyle,
+    isWhiteMode: Boolean,
     accentColor: Color,
     onSelectFontStyle: (FontStyle) -> Unit,
     onInsertTextDesign: (String) -> Unit
 ) {
+    val pal = panelPalette(isWhiteMode)
     var subTab by remember { mutableStateOf(0) } // 0 = Fonts, 1 = Text Designs
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -238,8 +280,8 @@ internal fun FontsAndDesignsPanel(
                         .weight(1f)
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) accentColor else Color(0xFF171923))
-                        .border(0.75.dp, if (selected) accentColor else Color(0xFF2B2E3D), RoundedCornerShape(8.dp))
+                        .background(if (selected) accentColor else pal.cardBg)
+                        .border(0.75.dp, if (selected) accentColor else pal.border, RoundedCornerShape(8.dp))
                         .clickable { subTab = idx },
                     contentAlignment = Alignment.Center
                 ) {
@@ -247,7 +289,7 @@ internal fun FontsAndDesignsPanel(
                         text = label,
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) Color.Black else Color.White
+                        color = if (selected) Color.White else pal.textPrimary
                     )
                 }
             }
@@ -274,10 +316,10 @@ internal fun FontsAndDesignsPanel(
                                     .weight(1f)
                                     .height(46.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) Color(0xFF1D2430) else Color(0xFF171923))
+                                    .background(if (selected) pal.selectedBg else pal.cardBg)
                                     .border(
                                         if (selected) 1.2.dp else 0.7.dp,
-                                        if (selected) accentColor else Color(0xFF2B2E3D),
+                                        if (selected) accentColor else pal.border,
                                         RoundedCornerShape(8.dp)
                                     )
                                     .clickable { onSelectFontStyle(style) }
@@ -285,8 +327,8 @@ internal fun FontsAndDesignsPanel(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Text(style.displayName, fontSize = 12.sp, color = if (selected) accentColor else Color.White, maxLines = 1)
-                                Text(sample, fontSize = 10.sp, color = Color(0xFF9DA2B3), maxLines = 1)
+                                Text(style.displayName, fontSize = 12.sp, color = if (selected) accentColor else pal.textPrimary, maxLines = 1)
+                                Text(sample, fontSize = 10.sp, color = pal.textSecondary, maxLines = 1)
                             }
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -312,13 +354,13 @@ internal fun FontsAndDesignsPanel(
                                     .weight(1f)
                                     .height(42.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF171923))
-                                    .border(0.7.dp, Color(0xFF2B2E3D), RoundedCornerShape(8.dp))
+                                    .background(pal.cardBg)
+                                    .border(0.7.dp, pal.border, RoundedCornerShape(8.dp))
                                     .clickable { onInsertTextDesign(preset.insertText) }
                                     .padding(horizontal = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(preset.label, fontSize = 11.5.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(preset.label, fontSize = 11.5.sp, color = pal.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -331,9 +373,11 @@ internal fun FontsAndDesignsPanel(
 
 @Composable
 internal fun AllSymbolsPanel(
+    isWhiteMode: Boolean,
     accentColor: Color,
     onInsertSymbol: (String) -> Unit
 ) {
+    val pal = panelPalette(isWhiteMode)
     var selectedCatIdx by remember { mutableStateOf(0) }
     val categories = KeyboardDataBank.allSymbolCategories
     val current = categories.getOrElse(selectedCatIdx) { categories[0] }
@@ -352,8 +396,8 @@ internal fun AllSymbolsPanel(
                     modifier = Modifier
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) accentColor else Color(0xFF171923))
-                        .border(0.75.dp, if (selected) accentColor else Color(0xFF2B2E3D), RoundedCornerShape(8.dp))
+                        .background(if (selected) accentColor else pal.cardBg)
+                        .border(0.75.dp, if (selected) accentColor else pal.border, RoundedCornerShape(8.dp))
                         .clickable { selectedCatIdx = idx }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
@@ -362,7 +406,7 @@ internal fun AllSymbolsPanel(
                         text = cat.title,
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) Color.Black else Color.White
+                        color = if (selected) Color.White else pal.textPrimary
                     )
                 }
             }
@@ -386,12 +430,12 @@ internal fun AllSymbolsPanel(
                                 .weight(1f)
                                 .height(40.dp)
                                 .clip(RoundedCornerShape(7.dp))
-                                .background(Color(0xFF1A1C26))
-                                .border(0.7.dp, Color(0xFF292C3A), RoundedCornerShape(7.dp))
+                                .background(pal.cardBg)
+                                .border(0.7.dp, pal.border, RoundedCornerShape(7.dp))
                                 .clickable { onInsertSymbol(sym) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(text = sym, fontSize = 17.sp, color = Color.White)
+                            Text(text = sym, fontSize = 17.sp, color = pal.textPrimary)
                         }
                     }
                     repeat(8 - chunk.size) { Spacer(Modifier.weight(1f)) }
@@ -404,9 +448,11 @@ internal fun AllSymbolsPanel(
 @Composable
 internal fun CategorizedEmojiPanel(
     recentEmojis: List<String>,
+    isWhiteMode: Boolean,
     accentColor: Color,
     onInsertEmoji: (String) -> Unit
 ) {
+    val pal = panelPalette(isWhiteMode)
     var selectedCatIdx by remember { mutableStateOf(if (recentEmojis.isNotEmpty()) 0 else 1) }
     val categories = KeyboardDataBank.emojiCategories
     val activeCategory = categories.getOrElse(selectedCatIdx) { categories[1] }
@@ -417,7 +463,6 @@ internal fun CategorizedEmojiPanel(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Category Tabs (matching Samsung Emoji Categories)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -433,7 +478,7 @@ internal fun CategorizedEmojiPanel(
                     modifier = Modifier
                         .size(34.dp, 30.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) Color(0xFF222636) else Color.Transparent)
+                        .background(if (selected) pal.selectedBg else Color.Transparent)
                         .then(if (selected) Modifier.border(1.dp, accentColor, RoundedCornerShape(8.dp)) else Modifier)
                         .clickable { selectedCatIdx = idx },
                     contentAlignment = Alignment.Center
@@ -446,7 +491,7 @@ internal fun CategorizedEmojiPanel(
         Text(
             text = activeCategory.title,
             fontSize = 10.5.sp,
-            color = Color(0xFF9DA2B3),
+            color = pal.textSecondary,
             modifier = Modifier.padding(start = 6.dp, bottom = 3.dp)
         )
 
@@ -468,7 +513,7 @@ internal fun CategorizedEmojiPanel(
                                 .weight(1f)
                                 .height(40.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF181A22))
+                                .background(pal.cardBg)
                                 .clickable { onInsertEmoji(em) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -487,126 +532,124 @@ internal fun CleanClipboardPanel(
     clipHistory: List<String>,
     recentScreenshotUri: String?,
     recentScreenshotBitmap: Bitmap?,
+    isWhiteMode: Boolean,
     accentColor: Color,
     onPasteText: (String) -> Unit,
-    onCopyCurrent: () -> Unit,
+    onSelectAll: () -> Unit,
     onDeleteItem: (String) -> Unit,
     onClearAll: () -> Unit,
     onUploadScreenshot: (String) -> Unit,
     onDeleteScreenshot: () -> Unit
 ) {
+    val pal = panelPalette(isWhiteMode)
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        // Keep Select All & Clear All ONLY — no Paste Latest, no emoji icons
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .weight(1f)
                     .height(34.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF161822))
-                    .border(0.8.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
-                    .clickable { onCopyCurrent() },
-                contentAlignment = Alignment.Center
+                    .background(pal.cardBg)
+                    .border(0.8.dp, pal.border, RoundedCornerShape(8.dp))
+                    .clickable { onSelectAll() },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("✂ Copy Text", fontSize = 11.5.sp, color = Color.White)
+                Icon(Icons.Default.SelectAll, contentDescription = "Select All", tint = accentColor, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Select All", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary)
             }
-            Box(
+            Row(
                 modifier = Modifier
                     .weight(1f)
                     .height(34.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF161822))
-                    .border(0.8.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
-                    .clickable { clipHistory.firstOrNull()?.let { onPasteText(it) } },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("📋 Paste Latest", fontSize = 11.5.sp, color = accentColor)
-            }
-            Box(
-                modifier = Modifier
-                    .weight(0.8f)
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF161822))
-                    .border(0.8.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                    .background(pal.cardBg)
+                    .border(0.8.dp, pal.border, RoundedCornerShape(8.dp))
                     .clickable { onClearAll() },
-                contentAlignment = Alignment.Center
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Clear All", fontSize = 11.5.sp, color = Color(0xFFFF6B6B))
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Clear All", tint = Color(0xFFE53935), modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Clear All", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE53935))
             }
         }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            if (recentScreenshotUri != null && recentScreenshotBitmap != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Color(0xFF171A26))
-                        .border(0.9.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
-                        .clickable { onUploadScreenshot(recentScreenshotUri) }
-                        .padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Image(
-                        bitmap = recentScreenshotBitmap.asImageBitmap(),
-                        contentDescription = "Recent Screenshot",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Recent Screenshot", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text("Tap to upload/insert", fontSize = 10.sp, color = accentColor)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF242838))
-                            .clickable { onDeleteScreenshot() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Screenshot", tint = Color(0xFFFF6B6B), modifier = Modifier.size(16.dp))
-                    }
-                }
+        if (clipHistory.isEmpty() && recentScreenshotUri == null) {
+            // Pure clean empty clipboard space (no emoji icons)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentPaste,
+                    contentDescription = "Empty Clipboard",
+                    tint = pal.textSecondary.copy(alpha = 0.22f),
+                    modifier = Modifier.size(34.dp)
+                )
             }
-
-            if (clipHistory.isEmpty() && recentScreenshotUri == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Clipboard is empty.\nCopy any text to view, paste, or delete it here.",
-                        fontSize = 12.sp,
-                        color = Color(0xFF8A8D9A),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (recentScreenshotUri != null && recentScreenshotBitmap != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(pal.selectedBg)
+                            .border(0.9.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                            .clickable { onUploadScreenshot(recentScreenshotUri) }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Image(
+                            bitmap = recentScreenshotBitmap.asImageBitmap(),
+                            contentDescription = "Recent Screenshot",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Recent Screenshot", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = pal.textPrimary)
+                            Text("Tap to upload", fontSize = 10.sp, color = accentColor)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(pal.tileBg)
+                                .clickable { onDeleteScreenshot() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Screenshot", tint = Color(0xFFE53935), modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
-            } else {
+
                 for (item in clipHistory) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF181A24))
-                            .border(0.7.dp, Color(0xFF282A36), RoundedCornerShape(8.dp))
+                            .background(pal.cardBg)
+                            .border(0.7.dp, pal.border, RoundedCornerShape(8.dp))
                             .clickable { onPasteText(item) }
                             .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -614,7 +657,7 @@ internal fun CleanClipboardPanel(
                         Text(
                             text = item,
                             fontSize = 12.5.sp,
-                            color = Color.White,
+                            color = pal.textPrimary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -624,14 +667,14 @@ internal fun CleanClipboardPanel(
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF232635))
+                                .background(pal.tileBg)
                                 .clickable { onDeleteItem(item) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Delete clip",
-                                tint = Color(0xFFFF7A7A),
+                                tint = Color(0xFFE53935),
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -644,6 +687,7 @@ internal fun CleanClipboardPanel(
 
 @Composable
 internal fun TextEditingPanel(
+    isWhiteMode: Boolean,
     accentColor: Color,
     onMoveCursor: (Int, Int) -> Unit,
     onSelectAll: () -> Unit,
@@ -651,13 +695,13 @@ internal fun TextEditingPanel(
     onPaste: () -> Unit,
     onBackspace: () -> Unit
 ) {
+    val pal = panelPalette(isWhiteMode)
     Row(
         modifier = Modifier
             .fillMaxSize()
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Left: Cursor D-Pad
         Column(
             modifier = Modifier
                 .weight(1.2f)
@@ -666,17 +710,16 @@ internal fun TextEditingPanel(
         ) {
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Spacer(Modifier.weight(1f))
-                EditPadButton(Modifier.weight(1f), accentColor, { Icon(Icons.Default.KeyboardArrowUp, "Up", tint = Color.White) }) { onMoveCursor(0, -1) }
+                EditPadButton(Modifier.weight(1f), pal, accentColor, { Icon(Icons.Default.KeyboardArrowUp, "Up", tint = pal.textPrimary) }) { onMoveCursor(0, -1) }
                 Spacer(Modifier.weight(1f))
             }
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                EditPadButton(Modifier.weight(1f), accentColor, { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Left", tint = Color.White) }) { onMoveCursor(-1, 0) }
-                EditPadButton(Modifier.weight(1f), accentColor, { Icon(Icons.Default.KeyboardArrowDown, "Down", tint = Color.White) }) { onMoveCursor(0, 1) }
-                EditPadButton(Modifier.weight(1f), accentColor, { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Right", tint = Color.White) }) { onMoveCursor(1, 0) }
+                EditPadButton(Modifier.weight(1f), pal, accentColor, { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Left", tint = pal.textPrimary) }) { onMoveCursor(-1, 0) }
+                EditPadButton(Modifier.weight(1f), pal, accentColor, { Icon(Icons.Default.KeyboardArrowDown, "Down", tint = pal.textPrimary) }) { onMoveCursor(0, 1) }
+                EditPadButton(Modifier.weight(1f), pal, accentColor, { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Right", tint = pal.textPrimary) }) { onMoveCursor(1, 0) }
             }
         }
 
-        // Right: Selection & Clipboard Actions
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -684,12 +727,12 @@ internal fun TextEditingPanel(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                EditActionTile(Modifier.weight(1f), "Select All", Icons.Default.SelectAll, accentColor, onSelectAll)
-                EditActionTile(Modifier.weight(1f), "Copy", Icons.Default.ContentCopy, accentColor, onCopy)
+                EditActionTile(Modifier.weight(1f), "Select All", Icons.Default.SelectAll, pal, accentColor, onSelectAll)
+                EditActionTile(Modifier.weight(1f), "Copy", Icons.Default.ContentCopy, pal, accentColor, onCopy)
             }
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                EditActionTile(Modifier.weight(1f), "Paste", Icons.Default.ContentPaste, accentColor, onPaste)
-                EditActionTile(Modifier.weight(1f), "Delete", Icons.Default.ContentCut, accentColor, onBackspace)
+                EditActionTile(Modifier.weight(1f), "Paste", Icons.Default.ContentPaste, pal, accentColor, onPaste)
+                EditActionTile(Modifier.weight(1f), "Delete", Icons.Default.ContentCut, pal, accentColor, onBackspace)
             }
         }
     }
@@ -698,6 +741,7 @@ internal fun TextEditingPanel(
 @Composable
 private fun EditPadButton(
     modifier: Modifier,
+    pal: PanelPalette,
     accentColor: Color,
     content: @Composable () -> Unit,
     onClick: () -> Unit
@@ -706,7 +750,7 @@ private fun EditPadButton(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF181A24))
+            .background(pal.cardBg)
             .border(0.8.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
@@ -718,6 +762,7 @@ private fun EditActionTile(
     modifier: Modifier,
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    pal: PanelPalette,
     accentColor: Color,
     onClick: () -> Unit
 ) {
@@ -725,15 +770,15 @@ private fun EditActionTile(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF181A24))
-            .border(0.8.dp, Color(0xFF2B2E3D), RoundedCornerShape(10.dp))
+            .background(pal.cardBg)
+            .border(0.8.dp, pal.border, RoundedCornerShape(10.dp))
             .clickable { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Icon(icon, contentDescription = label, tint = accentColor, modifier = Modifier.size(18.dp))
         Spacer(Modifier.height(2.dp))
-        Text(label, fontSize = 10.5.sp, color = Color.White)
+        Text(label, fontSize = 10.5.sp, color = pal.textPrimary)
     }
 }
 
@@ -744,6 +789,12 @@ internal fun CategorizedPreviewSettingsPanel(
     onSelectTypingMode: (TypingMode) -> Unit,
     currentThemeIndex: Int,
     onSelectTheme: (Int) -> Unit,
+    rgbEnabled: Boolean,
+    onToggleRgbEnabled: (Boolean) -> Unit,
+    appearance: KeyboardAppearance,
+    onSelectAppearance: (KeyboardAppearance) -> Unit,
+    spellCheckWaveEnabled: Boolean,
+    onToggleSpellCheckWave: (Boolean) -> Unit,
     glideTypingEnabled: Boolean,
     onToggleGlideTyping: (Boolean) -> Unit,
     autoSuggestionsEnabled: Boolean,
@@ -770,10 +821,10 @@ internal fun CategorizedPreviewSettingsPanel(
     onSelectOneHandedMode: (OneHandedMode) -> Unit,
     accentColor: Color
 ) {
+    val pal = panelPalette(appearance == KeyboardAppearance.WHITE)
     var category by remember(initialCategory) { mutableStateOf(initialCategory) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Clean Categorized Tabs
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -787,8 +838,8 @@ internal fun CategorizedPreviewSettingsPanel(
                         .weight(1f)
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) accentColor else Color(0xFF171923))
-                        .border(0.75.dp, if (selected) accentColor else Color(0xFF2B2E3D), RoundedCornerShape(8.dp))
+                        .background(if (selected) accentColor else pal.cardBg)
+                        .border(0.75.dp, if (selected) accentColor else pal.border, RoundedCornerShape(8.dp))
                         .clickable { category = cat },
                     contentAlignment = Alignment.Center
                 ) {
@@ -796,7 +847,7 @@ internal fun CategorizedPreviewSettingsPanel(
                         text = cat.shortLabel,
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) Color.Black else Color.White,
+                        color = if (selected) Color.White else pal.textPrimary,
                         maxLines = 1
                     )
                 }
@@ -815,7 +866,7 @@ internal fun CategorizedPreviewSettingsPanel(
         ) {
             when (category) {
                 SettingsCategory.GENERAL -> {
-                    Text("Typing Language Mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8BCC8))
+                    Text("Typing Language Mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pal.textSecondary)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         for (mode in TypingMode.entries) {
                             val selected = mode == typingMode
@@ -824,50 +875,75 @@ internal fun CategorizedPreviewSettingsPanel(
                                     .weight(1f)
                                     .height(34.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) Color(0xFF1F2738) else Color(0xFF171923))
-                                    .border(if (selected) 1.1.dp else 0.7.dp, if (selected) accentColor else Color(0xFF2B2E3D), RoundedCornerShape(8.dp))
+                                    .background(if (selected) pal.selectedBg else pal.cardBg)
+                                    .border(if (selected) 1.1.dp else 0.7.dp, if (selected) accentColor else pal.border, RoundedCornerShape(8.dp))
                                     .clickable { onSelectTypingMode(mode) }
                                     .padding(horizontal = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(mode.label, fontSize = 10.5.sp, color = if (selected) accentColor else Color.White, maxLines = 1)
+                                Text(mode.label, fontSize = 10.5.sp, color = if (selected) accentColor else pal.textPrimary, maxLines = 1)
                             }
                         }
                     }
-                    CompactToggleCard("Key Tap Sound", "Play crisp click sound on taps", keySoundEnabled, accentColor) {
+                    CompactToggleCard("Key Tap Sound", "Play crisp click sound on taps", keySoundEnabled, pal, accentColor) {
                         onToggleKeySound(!keySoundEnabled)
                     }
-                    CompactToggleCard("Key Tap Vibration", "Haptic vibration feedback", keyVibrationEnabled, accentColor) {
+                    CompactToggleCard("Key Tap Vibration", "Haptic vibration feedback", keyVibrationEnabled, pal, accentColor) {
                         onToggleKeyVibration(!keyVibrationEnabled)
                     }
                     CompactToggleCard(
                         "Voice Mic Language",
                         if (voiceLanguage == "hi-IN") "Hindi (hi-IN)" else "English / Hinglish (en-IN)",
                         voiceLanguage == "hi-IN",
+                        pal,
                         accentColor
                     ) { onToggleVoiceLanguage() }
                 }
 
                 SettingsCategory.TYPING -> {
-                    CompactToggleCard("Glide Typing (Swipe)", "Accurate start-to-end swipe decoding", glideTypingEnabled, accentColor) {
+                    CompactToggleCard("Red Spell-Check Wave", "Show red wavy underline beneath every word", spellCheckWaveEnabled, pal, accentColor) {
+                        onToggleSpellCheckWave(!spellCheckWaveEnabled)
+                    }
+                    CompactToggleCard("Glide Typing (Swipe)", "Accurate start-to-end swipe decoding", glideTypingEnabled, pal, accentColor) {
                         onToggleGlideTyping(!glideTypingEnabled)
                     }
-                    CompactToggleCard("Auto-Suggestions Bar", "3 smart word suggestions while typing", autoSuggestionsEnabled, accentColor) {
+                    CompactToggleCard("Auto-Suggestions Bar", "3 smart word suggestions while typing", autoSuggestionsEnabled, pal, accentColor) {
                         onToggleAutoSuggestions(!autoSuggestionsEnabled)
                     }
-                    CompactToggleCard("Auto-Convert on Space", "Convert Hinglish word on Space", autoConvertOnSpace, accentColor) {
+                    CompactToggleCard("Auto-Convert on Space", "Convert Hinglish word on Space", autoConvertOnSpace, pal, accentColor) {
                         onToggleAutoConvert(!autoConvertOnSpace)
                     }
-                    CompactToggleCard("Key Press Popup", "Floating key badge on tap", keyPopupEnabled, accentColor) {
+                    CompactToggleCard("Key Press Popup", "Floating key badge on tap", keyPopupEnabled, pal, accentColor) {
                         onToggleKeyPopup(!keyPopupEnabled)
                     }
                 }
 
                 SettingsCategory.RGB_GLOW -> {
-                    CompactToggleCard("Tap Reflect Wave", "Deep Red → Blue → Green → Yellow border waves", reflectWaveEnabled, accentColor) {
+                    CompactToggleCard("RGB Lighting", "Turn all keyboard RGB glow & waves ON or OFF", rgbEnabled, pal, accentColor) {
+                        onToggleRgbEnabled(!rgbEnabled)
+                    }
+                    Text("Keyboard Background Mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pal.textSecondary)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (ap in KeyboardAppearance.entries) {
+                            val selected = ap == appearance
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) accentColor else pal.cardBg)
+                                    .border(0.8.dp, if (selected) accentColor else pal.border, RoundedCornerShape(8.dp))
+                                    .clickable { onSelectAppearance(ap) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("${ap.label} Mode", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (selected) Color.White else pal.textPrimary)
+                            }
+                        }
+                    }
+                    CompactToggleCard("Tap Reflect Wave", "Deep Red → Blue → Green → Yellow border waves", reflectWaveEnabled, pal, accentColor) {
                         onToggleReflectWave(!reflectWaveEnabled)
                     }
-                    Text("Always-On Key Border Glow", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8BCC8))
+                    Text("Always-On Key Border Glow", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pal.textSecondary)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -879,8 +955,8 @@ internal fun CategorizedPreviewSettingsPanel(
                                 modifier = Modifier
                                     .height(30.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) chipColor else Color(0xFF181A22))
-                                    .border(0.8.dp, if (selected) chipColor else Color(0xFF2B2D3A), RoundedCornerShape(8.dp))
+                                    .background(if (selected) chipColor else pal.cardBg)
+                                    .border(0.8.dp, if (selected) chipColor else pal.border, RoundedCornerShape(8.dp))
                                     .clickable { onSelectBorderGlowMode(mode) }
                                     .padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.Center
@@ -888,12 +964,12 @@ internal fun CategorizedPreviewSettingsPanel(
                                 Text(
                                     mode.label,
                                     fontSize = 11.sp,
-                                    color = if (selected && mode == BorderGlowMode.DEEP_YELLOW) Color.Black else Color.White
+                                    color = if (selected && mode == BorderGlowMode.DEEP_YELLOW) Color.Black else if (selected) Color.White else pal.textPrimary
                                 )
                             }
                         }
                     }
-                    Text("Tap Wave Palette", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8BCC8))
+                    Text("Tap Wave Palette", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pal.textSecondary)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -904,8 +980,8 @@ internal fun CategorizedPreviewSettingsPanel(
                                 modifier = Modifier
                                     .height(32.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) th.accentColor else Color(0xFF181A22))
-                                    .border(0.8.dp, if (selected) th.accentColor else Color(0xFF2B2D3A), RoundedCornerShape(8.dp))
+                                    .background(if (selected) th.accentColor else pal.cardBg)
+                                    .border(0.8.dp, if (selected) th.accentColor else pal.border, RoundedCornerShape(8.dp))
                                     .clickable { onSelectTheme(idx) }
                                     .padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.Center
@@ -913,7 +989,7 @@ internal fun CategorizedPreviewSettingsPanel(
                                 Text(
                                     th.name,
                                     fontSize = 11.sp,
-                                    color = if (selected && th.accentColor == Color(0xFFFFD000)) Color.Black else Color.White
+                                    color = if (selected && th.accentColor == Color(0xFFFFD000)) Color.Black else if (selected) Color.White else pal.textPrimary
                                 )
                             }
                         }
@@ -921,10 +997,10 @@ internal fun CategorizedPreviewSettingsPanel(
                 }
 
                 SettingsCategory.LAYOUT -> {
-                    CompactToggleCard("Dedicated Number Row", "Show 1–0 row above QWERTY keys", numberRowEnabled, accentColor) {
+                    CompactToggleCard("Dedicated Number Row", "Show 1–0 row above QWERTY keys", numberRowEnabled, pal, accentColor) {
                         onToggleNumberRow(!numberRowEnabled)
                     }
-                    Text("Keyboard Height & Key Size", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8BCC8))
+                    Text("Keyboard Height & Key Size", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pal.textSecondary)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         for (sz in KeyboardSize.entries) {
                             val selected = sz == keyboardSize
@@ -933,16 +1009,16 @@ internal fun CategorizedPreviewSettingsPanel(
                                     .weight(1f)
                                     .height(34.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) accentColor else Color(0xFF171923))
-                                    .border(0.8.dp, if (selected) accentColor else Color(0xFF2B2E3D), RoundedCornerShape(8.dp))
+                                    .background(if (selected) accentColor else pal.cardBg)
+                                    .border(0.8.dp, if (selected) accentColor else pal.border, RoundedCornerShape(8.dp))
                                     .clickable { onSelectKeyboardSize(sz) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(sz.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.Black else Color.White)
+                                Text(sz.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else pal.textPrimary)
                             }
                         }
                     }
-                    Text("One-Handed Mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8BCC8))
+                    Text("One-Handed Mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pal.textSecondary)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         for (oh in OneHandedMode.entries) {
                             val selected = oh == oneHandedMode
@@ -951,12 +1027,12 @@ internal fun CategorizedPreviewSettingsPanel(
                                     .weight(1f)
                                     .height(34.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) accentColor else Color(0xFF171923))
-                                    .border(0.8.dp, if (selected) accentColor else Color(0xFF2B2E3D), RoundedCornerShape(8.dp))
+                                    .background(if (selected) accentColor else pal.cardBg)
+                                    .border(0.8.dp, if (selected) accentColor else pal.border, RoundedCornerShape(8.dp))
                                     .clickable { onSelectOneHandedMode(oh) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(oh.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.Black else Color.White)
+                                Text(oh.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else pal.textPrimary)
                             }
                         }
                     }
@@ -971,6 +1047,7 @@ private fun CompactToggleCard(
     title: String,
     subtitle: String,
     checked: Boolean,
+    pal: PanelPalette,
     accentColor: Color,
     onClick: () -> Unit
 ) {
@@ -978,29 +1055,29 @@ private fun CompactToggleCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF161822))
-            .border(0.75.dp, Color(0xFF252836), RoundedCornerShape(10.dp))
+            .background(pal.cardBg)
+            .border(0.75.dp, pal.border, RoundedCornerShape(10.dp))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text(subtitle, fontSize = 10.sp, color = Color(0xFF8E93A6))
+            Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary)
+            Text(subtitle, fontSize = 10.sp, color = pal.textSecondary)
         }
         Box(
             modifier = Modifier
                 .width(44.dp)
                 .height(22.dp)
                 .clip(RoundedCornerShape(11.dp))
-                .background(if (checked) accentColor else Color(0xFF252836)),
+                .background(if (checked) accentColor else pal.tileBg),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 if (checked) "ON" else "OFF",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (checked) Color.Black else Color(0xFFB0B5C4)
+                color = if (checked) Color.White else pal.textSecondary
             )
         }
     }
