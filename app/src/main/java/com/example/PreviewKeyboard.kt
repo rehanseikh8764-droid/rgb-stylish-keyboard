@@ -191,7 +191,9 @@ fun InteractiveRgbKeyboardPreview(
     var pressedKeyRect by remember { mutableStateOf<Rect?>(null) }
     var pressedAccentColor by remember { mutableStateOf(activeTheme.accentColor) }
 
-    val clipHistory = remember { mutableStateListOf<String>() }
+    val clipEntries = remember { mutableStateListOf<ClipEntry>() }
+    var clipboardSelectionMode by remember { mutableStateOf(false) }
+    val selectedClipIds = remember { mutableStateListOf<String>() }
     val recentEmojis = remember { mutableStateListOf<String>() }
     var screenshotBitmap by remember(recentScreenshotUri) { mutableStateOf<Bitmap?>(null) }
 
@@ -200,9 +202,12 @@ fun InteractiveRgbKeyboardPreview(
     }
 
     fun syncClipboardHistory() {
-        val updated = ScreenshotClipboardHelper.syncPrimaryClip(context)
-        clipHistory.clear()
-        clipHistory.addAll(updated)
+        val updated = ScreenshotClipboardHelper.syncPrimaryClipEntries(context)
+        clipEntries.clear()
+        clipEntries.addAll(updated)
+        val validIds = updated.map { it.id }.toSet()
+        selectedClipIds.removeAll { it !in validIds }
+        if (clipEntries.isEmpty()) clipboardSelectionMode = false
     }
 
     fun syncRecentEmojis() {
@@ -317,16 +322,15 @@ fun InteractiveRgbKeyboardPreview(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (recentScreenshotUri != null) {
-                            // Immediately replaces ALL top bar items (icons, suggestions, mic, 3-dots) cleanly while screenshot is active
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(34.dp)
+                                    .height(32.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(toolbarBtnBg)
                                     .border(0.9.dp, activeTheme.accentColor.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
                                     .clickable { onUploadScreenshot(recentScreenshotUri) }
-                                    .padding(horizontal = 6.dp),
+                                    .padding(horizontal = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -337,15 +341,20 @@ fun InteractiveRgbKeyboardPreview(
                                         contentDescription = "Screenshot Thumbnail",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .size(26.dp)
                                             .clip(RoundedCornerShape(5.dp))
                                     )
                                 } else {
-                                    Text("🖼️", fontSize = 15.sp)
+                                    Icon(
+                                        Icons.Default.ContentPaste,
+                                        contentDescription = "Screenshot",
+                                        tint = activeTheme.accentColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                                 Text(
-                                    text = "Screenshot • Tap to Upload",
-                                    fontSize = 11.5.sp,
+                                    text = "Tap to Upload",
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = keyTextPrimary,
                                     maxLines = 1,
@@ -354,7 +363,7 @@ fun InteractiveRgbKeyboardPreview(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .size(24.dp)
+                                        .size(22.dp)
                                         .clip(CircleShape)
                                         .background(specialBg)
                                         .clickable { onDismissScreenshot() },
@@ -364,9 +373,25 @@ fun InteractiveRgbKeyboardPreview(
                                         Icons.Default.Close,
                                         contentDescription = "Dismiss Screenshot",
                                         tint = toolbarIconTint,
-                                        modifier = Modifier.size(13.dp)
+                                        modifier = Modifier.size(12.dp)
                                     )
                                 }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp, 32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(toolbarBtnBg)
+                                    .border(0.8.dp, keyBorderColor, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        syncClipboardHistory()
+                                        clipboardSelectionMode = false
+                                        selectedClipIds.clear()
+                                        panelMode = PreviewPanelMode.CLIPBOARD
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.ContentPaste, "Clipboard", tint = toolbarIconTint, modifier = Modifier.size(17.dp))
                             }
                         } else if (suggestions.isNotEmpty()) {
                             Box(
@@ -459,47 +484,45 @@ fun InteractiveRgbKeyboardPreview(
                             }
                         }
 
-                        if (recentScreenshotUri == null) {
-                            // Sleek Non-Emoji Vector Microphone Button (NO RGB Glow, NO Tap Wave)
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isListeningVoice) Color(0xFFE50014) else keyBg)
-                                    .border(
-                                        1.dp,
-                                        if (isListeningVoice) Color(0xFFFF2A40) else keyBorderColor,
-                                        CircleShape
-                                    )
-                                    .clickable { onMicClick() }
-                                    .testTag("kb_mic_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Mic,
-                                    contentDescription = if (isListeningVoice) "Stop Voice Input" else "Start Voice Input",
-                                    tint = if (isListeningVoice) Color.White else toolbarIconTint,
-                                    modifier = Modifier.size(17.dp)
+                        // Sleek Non-Emoji Vector Microphone Button (NO RGB Glow, NO Tap Wave)
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(if (isListeningVoice) Color(0xFFE50014) else keyBg)
+                                .border(
+                                    1.dp,
+                                    if (isListeningVoice) Color(0xFFFF2A40) else keyBorderColor,
+                                    CircleShape
                                 )
-                            }
+                                .clickable { onMicClick() }
+                                .testTag("kb_mic_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Mic,
+                                contentDescription = if (isListeningVoice) "Stop Voice Input" else "Start Voice Input",
+                                tint = if (isListeningVoice) Color.White else toolbarIconTint,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
 
-                            // Rightmost 3-Dots (•••) More Tools Menu Button
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(toolbarBtnBg)
-                                    .clickable { panelMode = PreviewPanelMode.MORE_TOOLS }
-                                    .testTag("kb_more_dots_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreHoriz,
-                                    contentDescription = "More Tools",
-                                    tint = toolbarIconTint,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                        // Rightmost 3-Dots (•••) More Tools Menu Button
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(toolbarBtnBg)
+                                .clickable { panelMode = PreviewPanelMode.MORE_TOOLS }
+                                .testTag("kb_more_dots_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreHoriz,
+                                contentDescription = "More Tools",
+                                tint = toolbarIconTint,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 } else {
@@ -512,24 +535,30 @@ fun InteractiveRgbKeyboardPreview(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         DashboardNavIcon(label = "←", active = false, accentColor = activeTheme.accentColor, isWhiteMode = isWhiteMode) {
+                            clipboardSelectionMode = false; selectedClipIds.clear()
                             panelMode = PreviewPanelMode.KEYBOARD
                         }
                         DashboardNavVectorIcon(Icons.Default.EmojiEmotions, "Emojis", panelMode == PreviewPanelMode.EMOJI, activeTheme.accentColor, isWhiteMode) {
+                            clipboardSelectionMode = false; selectedClipIds.clear()
                             syncRecentEmojis(); panelMode = PreviewPanelMode.EMOJI
                         }
                         DashboardNavVectorIcon(Icons.Default.ContentPaste, "Clipboard", panelMode == PreviewPanelMode.CLIPBOARD, activeTheme.accentColor, isWhiteMode) {
                             syncClipboardHistory(); panelMode = PreviewPanelMode.CLIPBOARD
                         }
                         DashboardNavIcon(label = "𝐀", active = panelMode == PreviewPanelMode.FONTS, accentColor = activeTheme.accentColor, isWhiteMode = isWhiteMode, isSerif = true) {
+                            clipboardSelectionMode = false; selectedClipIds.clear()
                             panelMode = PreviewPanelMode.FONTS
                         }
                         DashboardNavIcon(label = "@#₹", active = panelMode == PreviewPanelMode.ALL_SYMBOLS, accentColor = activeTheme.accentColor, isWhiteMode = isWhiteMode) {
+                            clipboardSelectionMode = false; selectedClipIds.clear()
                             panelMode = PreviewPanelMode.ALL_SYMBOLS
                         }
                         DashboardNavVectorIcon(Icons.Default.Settings, "Settings", panelMode == PreviewPanelMode.SETTINGS, activeTheme.accentColor, isWhiteMode) {
+                            clipboardSelectionMode = false; selectedClipIds.clear()
                             panelMode = PreviewPanelMode.SETTINGS
                         }
                         DashboardNavVectorIcon(Icons.Default.MoreHoriz, "More Tools", panelMode == PreviewPanelMode.MORE_TOOLS, activeTheme.accentColor, isWhiteMode) {
+                            clipboardSelectionMode = false; selectedClipIds.clear()
                             panelMode = PreviewPanelMode.MORE_TOOLS
                         }
                     }
@@ -613,24 +642,65 @@ fun InteractiveRgbKeyboardPreview(
                         )
 
                         PreviewPanelMode.CLIPBOARD -> CleanClipboardPanel(
-                            clipHistory = clipHistory,
-                            recentScreenshotUri = recentScreenshotUri,
-                            recentScreenshotBitmap = screenshotBitmap,
+                            clipEntries = clipEntries,
+                            isSelectionMode = clipboardSelectionMode,
+                            selectedIds = selectedClipIds.toSet(),
                             isWhiteMode = isWhiteMode,
                             accentColor = activeTheme.accentColor,
+                            onToggleSelectionMode = {
+                                clipboardSelectionMode = !clipboardSelectionMode
+                                if (!clipboardSelectionMode) selectedClipIds.clear()
+                            },
+                            onToggleSelectEntry = { id ->
+                                if (id in selectedClipIds) selectedClipIds.remove(id) else selectedClipIds.add(id)
+                            },
+                            onSelectAllEntries = {
+                                if (selectedClipIds.size == clipEntries.size && clipEntries.isNotEmpty()) {
+                                    selectedClipIds.clear()
+                                } else {
+                                    selectedClipIds.clear()
+                                    selectedClipIds.addAll(clipEntries.map { it.id })
+                                }
+                            },
+                            onTogglePinEntry = { id ->
+                                val updated = ScreenshotClipboardHelper.togglePinEntry(context, id)
+                                clipEntries.clear()
+                                clipEntries.addAll(updated)
+                            },
+                            onPinSelectedEntries = {
+                                if (selectedClipIds.isNotEmpty()) {
+                                    val idSet = selectedClipIds.toSet()
+                                    val allPinned = clipEntries.filter { it.id in idSet }.all { it.pinned }
+                                    val updated = ScreenshotClipboardHelper.pinEntries(context, idSet, !allPinned)
+                                    clipEntries.clear()
+                                    clipEntries.addAll(updated)
+                                    clipboardSelectionMode = false
+                                    selectedClipIds.clear()
+                                }
+                            },
                             onPasteText = { onDirectTextInsert(it) },
-                            onSelectAll = onSelectAll,
-                            onDeleteItem = { item ->
-                                val updated = ScreenshotClipboardHelper.removeClipItem(context, item)
-                                clipHistory.clear()
-                                clipHistory.addAll(updated)
+                            onUploadScreenshot = { uri ->
+                                clipboardSelectionMode = false
+                                selectedClipIds.clear()
+                                onUploadScreenshot(uri)
+                                panelMode = PreviewPanelMode.KEYBOARD
                             },
-                            onClearAll = {
-                                ScreenshotClipboardHelper.clearClipHistory(context)
-                                clipHistory.clear()
+                            onDeleteEntry = { id ->
+                                val updated = ScreenshotClipboardHelper.removeClipEntry(context, id)
+                                clipEntries.clear()
+                                clipEntries.addAll(updated)
+                                selectedClipIds.remove(id)
+                                if (clipEntries.isEmpty()) clipboardSelectionMode = false
                             },
-                            onUploadScreenshot = { uri -> onUploadScreenshot(uri) },
-                            onDeleteScreenshot = { onDismissScreenshot() }
+                            onDeleteSelectedEntries = {
+                                if (selectedClipIds.isNotEmpty()) {
+                                    val updated = ScreenshotClipboardHelper.removeClipEntries(context, selectedClipIds.toSet())
+                                    clipEntries.clear()
+                                    clipEntries.addAll(updated)
+                                    selectedClipIds.clear()
+                                    clipboardSelectionMode = false
+                                }
+                            }
                         )
 
                         PreviewPanelMode.TEXT_EDIT -> TextEditingPanel(
@@ -642,14 +712,16 @@ fun InteractiveRgbKeyboardPreview(
                                 if (currentText.isNotEmpty()) {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                     cm?.setPrimaryClip(ClipData.newPlainText("RGB Keyboard", currentText))
-                                    val updated = ScreenshotClipboardHelper.addClipItem(context, currentText)
-                                    clipHistory.clear()
-                                    clipHistory.addAll(updated)
+                                    val updated = ScreenshotClipboardHelper.addTextClip(context, currentText)
+                                    clipEntries.clear()
+                                    clipEntries.addAll(updated)
                                 }
                             },
                             onPaste = {
                                 syncClipboardHistory()
-                                clipHistory.firstOrNull()?.let { onDirectTextInsert(it) }
+                                clipEntries.firstOrNull { it.type == ClipEntryType.TEXT && it.text.isNotBlank() }?.let {
+                                    onDirectTextInsert(it.text)
+                                }
                             },
                             onBackspace = onBackspace
                         )

@@ -90,26 +90,26 @@ class RgbBorderOverlayView(
     private var ambientShaderWidth: Float = 0f
     private var ambientShaderHeight: Float = 0f
 
-    // Crisp, thin, zero-white paints using SRC_OVER so key box borders & corners glow cleanly without wave blur
+    // Crisp, thin, zero-white paints using SRC_OVER so key box borders & corners glow cleanly without muddy spillover
     private val ambientGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.1f * density
+        strokeWidth = 1.75f * density
     }
     private val ambientBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.15f * density
+        strokeWidth = 1.0f * density
     }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 0.90f * density
+        strokeWidth = 0.95f * density
     }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.65f * density
+        strokeWidth = 1.55f * density
     }
     private val pressedBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.15f * density
+        strokeWidth = 1.2f * density
     }
 
     private val trailOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

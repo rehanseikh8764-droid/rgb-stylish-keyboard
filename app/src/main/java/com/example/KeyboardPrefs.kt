@@ -13,7 +13,8 @@ enum class TypingMode(val label: String, val shortBadge: String, val subtitle: S
 
 enum class BorderGlowMode(val label: String, val previewHex: Long) {
     OFF("Off", 0xFF2B2E3D),
-    RAINBOW("Rainbow", 0xFFFF0033),
+    RAINBOW("Rainbow", 0xFFFF2A6D),
+    SKY_BLUE("Sky Blue", 0xFF38BDF8),
     DEEP_RED("Deep Red", 0xFFE50014),
     DEEP_BLUE("Deep Blue", 0xFF0055FF),
     DEEP_GREEN("Deep Green", 0xFF00C820),
@@ -55,70 +56,84 @@ data class RgbThemeSpec(
 }
 
 object KeyboardThemes {
-    // 100% Deep Saturated colors (ZERO white, ZERO pastel washed-out tones)
     val sequentialCyclePalettesInt: Array<IntArray> = arrayOf(
-        // Tap 1: Deep Saturated Red
+        // Tap 1: Crisp Neon Crimson
         intArrayOf(
-            AndroidColor.parseColor("#B70000"),
-            AndroidColor.parseColor("#FF0018"),
-            AndroidColor.parseColor("#D50000")
+            AndroidColor.parseColor("#D50022"),
+            AndroidColor.parseColor("#FF1744"),
+            AndroidColor.parseColor("#FF5252")
         ),
-        // Tap 2: Deep Saturated Blue
+        // Tap 2: Luminous Sky Blue (Aasmani)
         intArrayOf(
-            AndroidColor.parseColor("#0022CC"),
-            AndroidColor.parseColor("#0055FF"),
-            AndroidColor.parseColor("#0099FF")
+            AndroidColor.parseColor("#0EA5E9"),
+            AndroidColor.parseColor("#38BDF8"),
+            AndroidColor.parseColor("#7DD3FC")
         ),
-        // Tap 3: Deep Saturated Green
+        // Tap 3: Crisp Emerald Green
         intArrayOf(
-            AndroidColor.parseColor("#008F11"),
-            AndroidColor.parseColor("#00CC22"),
-            AndroidColor.parseColor("#00E639")
+            AndroidColor.parseColor("#00A838"),
+            AndroidColor.parseColor("#00E676"),
+            AndroidColor.parseColor("#69F0AE")
         ),
-        // Tap 4: Deep Saturated Yellow
+        // Tap 4: Warm Amber Gold
         intArrayOf(
-            AndroidColor.parseColor("#E68A00"),
+            AndroidColor.parseColor("#FFA000"),
             AndroidColor.parseColor("#FFD000"),
-            AndroidColor.parseColor("#FFAA00")
+            AndroidColor.parseColor("#FFE57F")
         )
     )
 
     val deepRainbowInt: IntArray = intArrayOf(
-        AndroidColor.parseColor("#FF0018"),
-        AndroidColor.parseColor("#FF6D00"),
+        AndroidColor.parseColor("#FF2A6D"),
+        AndroidColor.parseColor("#FF7A00"),
         AndroidColor.parseColor("#FFD000"),
-        AndroidColor.parseColor("#00CC22"),
-        AndroidColor.parseColor("#0055FF"),
-        AndroidColor.parseColor("#9D00FF"),
-        AndroidColor.parseColor("#FF0018")
+        AndroidColor.parseColor("#00E676"),
+        AndroidColor.parseColor("#38BDF8"),
+        AndroidColor.parseColor("#7C4DFF"),
+        AndroidColor.parseColor("#FF2A6D")
+    )
+
+    val skyBlueWaveInt: IntArray = intArrayOf(
+        AndroidColor.parseColor("#0EA5E9"),
+        AndroidColor.parseColor("#38BDF8"),
+        AndroidColor.parseColor("#7DD3FC")
     )
 
     val all: List<RgbThemeSpec> = listOf(
         RgbThemeSpec(
             name = "RGB Cycle (R→B→G→Y)",
-            accentInt = AndroidColor.parseColor("#0066FF"),
+            accentInt = AndroidColor.parseColor("#38BDF8"),
             waveColorsInt = deepRainbowInt,
             isSequentialCycle = true
         ),
         RgbThemeSpec(
+            name = "Sky Blue",
+            accentInt = AndroidColor.parseColor("#38BDF8"),
+            waveColorsInt = skyBlueWaveInt
+        ),
+        RgbThemeSpec(
             name = "Rainbow Wave",
-            accentInt = AndroidColor.parseColor("#FF0018"),
+            accentInt = AndroidColor.parseColor("#FF2A6D"),
             waveColorsInt = deepRainbowInt,
             isSequentialCycle = false
         ),
         RgbThemeSpec(
             name = "Neon Pink",
-            accentInt = AndroidColor.parseColor("#FF1493"),
+            accentInt = AndroidColor.parseColor("#FF2A85"),
             waveColorsInt = intArrayOf(
-                AndroidColor.parseColor("#B0005A"),
-                AndroidColor.parseColor("#FF1493"),
-                AndroidColor.parseColor("#FF0055")
+                AndroidColor.parseColor("#C2005E"),
+                AndroidColor.parseColor("#FF2A85"),
+                AndroidColor.parseColor("#FF66B2")
             )
         ),
         RgbThemeSpec(
             name = "Cyber Blue",
             accentInt = AndroidColor.parseColor("#0077FF"),
-            waveColorsInt = sequentialCyclePalettesInt[1]
+            waveColorsInt = intArrayOf(
+                AndroidColor.parseColor("#0033CC"),
+                AndroidColor.parseColor("#0077FF"),
+                AndroidColor.parseColor("#38BDF8")
+            )
         ),
         RgbThemeSpec(
             name = "Gold",
@@ -127,15 +142,23 @@ object KeyboardThemes {
         ),
         RgbThemeSpec(
             name = "Matrix Green",
-            accentInt = AndroidColor.parseColor("#00CC22"),
+            accentInt = AndroidColor.parseColor("#00E676"),
             waveColorsInt = sequentialCyclePalettesInt[2]
         ),
         RgbThemeSpec(
             name = "Deep Red",
-            accentInt = AndroidColor.parseColor("#FF0018"),
+            accentInt = AndroidColor.parseColor("#FF1744"),
             waveColorsInt = sequentialCyclePalettesInt[0]
         )
     )
+
+    fun isLightAccent(colorInt: Int): Boolean {
+        val r = AndroidColor.red(colorInt) / 255.0
+        val g = AndroidColor.green(colorInt) / 255.0
+        val b = AndroidColor.blue(colorInt) / 255.0
+        val luminance = 0.299 * r + 0.587 * g + 0.114 * b
+        return luminance > 0.58
+    }
 
     fun nextTapWaveColorsInt(themeIndex: Int, tapIndex: Int, isRapidMultiTap: Boolean = false): IntArray {
         val spec = all.getOrElse(themeIndex) { all[0] }
@@ -162,9 +185,9 @@ object KeyboardThemes {
         val spec = all.getOrElse(themeIndex) { all[0] }
         return if (spec.isSequentialCycle || spec.waveColorsInt === deepRainbowInt) {
             when (tapIndex % 4) {
-                0 -> AndroidColor.parseColor("#FF0018")
-                1 -> AndroidColor.parseColor("#0055FF")
-                2 -> AndroidColor.parseColor("#00CC22")
+                0 -> AndroidColor.parseColor("#FF1744")
+                1 -> AndroidColor.parseColor("#38BDF8")
+                2 -> AndroidColor.parseColor("#00E676")
                 else -> AndroidColor.parseColor("#FFD000")
             }
         } else {
@@ -176,9 +199,10 @@ object KeyboardThemes {
         return when (mode) {
             BorderGlowMode.OFF -> IntArray(0)
             BorderGlowMode.RAINBOW -> deepRainbowInt
-            BorderGlowMode.DEEP_RED -> intArrayOf(AndroidColor.parseColor("#FF0018"))
+            BorderGlowMode.SKY_BLUE -> intArrayOf(AndroidColor.parseColor("#38BDF8"))
+            BorderGlowMode.DEEP_RED -> intArrayOf(AndroidColor.parseColor("#E50014"))
             BorderGlowMode.DEEP_BLUE -> intArrayOf(AndroidColor.parseColor("#0055FF"))
-            BorderGlowMode.DEEP_GREEN -> intArrayOf(AndroidColor.parseColor("#00CC22"))
+            BorderGlowMode.DEEP_GREEN -> intArrayOf(AndroidColor.parseColor("#00C820"))
             BorderGlowMode.DEEP_YELLOW -> intArrayOf(AndroidColor.parseColor("#FFD000"))
         }
     }
@@ -424,6 +448,7 @@ object KeyboardPrefs {
     fun getLearnedWordsRanked(context: Context): List<String> {
         val map = getLearnedWordCounts(context)
         return map.entries
+            .filter { it.value >= 2 }
             .sortedByDescending { it.value }
             .map { it.key }
     }

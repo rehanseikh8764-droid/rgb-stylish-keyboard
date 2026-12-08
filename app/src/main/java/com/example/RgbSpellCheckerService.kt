@@ -30,11 +30,21 @@ class RgbSpellCheckerService : SpellCheckerService() {
                 word.isEmpty() ||
                 !hasAnyLetterCodePoint(word)
             ) {
-                return SuggestionsInfo(0, emptyArray())
+                return SuggestionsInfo(SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY, emptyArray())
             }
 
-            val suggestions = buildSuggestionsForWord(word, suggestionsLimit)
-            return SuggestionsInfo(SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO, suggestions)
+            val learned = KeyboardPrefs.getLearnedWordsRanked(this@RgbSpellCheckerService)
+            if (HinglishTranslator.isKnownValidWord(word, learned)) {
+                return SuggestionsInfo(SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY, emptyArray())
+            }
+
+            val suggestions = buildSuggestionsForWord(word, suggestionsLimit, learned)
+            val attrs = if (suggestions.isNotEmpty()) {
+                SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO or SuggestionsInfo.RESULT_ATTR_HAS_RECOMMENDED_SUGGESTIONS
+            } else {
+                SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO
+            }
+            return SuggestionsInfo(attrs, suggestions)
         }
 
         override fun onGetSentenceSuggestionsMultiple(
@@ -43,6 +53,7 @@ class RgbSpellCheckerService : SpellCheckerService() {
         ): Array<SentenceSuggestionsInfo> {
             if (textInfos.isNullOrEmpty()) return emptyArray()
             val waveOn = KeyboardPrefs.isSpellCheckWaveEnabled(this@RgbSpellCheckerService)
+            val learned = KeyboardPrefs.getLearnedWordsRanked(this@RgbSpellCheckerService)
 
             return Array(textInfos.size) { idx ->
                 val info = textInfos[idx]
@@ -61,8 +72,17 @@ class RgbSpellCheckerService : SpellCheckerService() {
 
                 val infos = Array(wordMatches.size) { i ->
                     val token = wordMatches[i].value
-                    val suggs = buildSuggestionsForWord(token, suggestionsLimit)
-                    SuggestionsInfo(SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO, suggs)
+                    if (HinglishTranslator.isKnownValidWord(token, learned)) {
+                        SuggestionsInfo(SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY, emptyArray())
+                    } else {
+                        val suggs = buildSuggestionsForWord(token, suggestionsLimit, learned)
+                        val attrs = if (suggs.isNotEmpty()) {
+                            SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO or SuggestionsInfo.RESULT_ATTR_HAS_RECOMMENDED_SUGGESTIONS
+                        } else {
+                            SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO
+                        }
+                        SuggestionsInfo(attrs, suggs)
+                    }
                 }
                 val offsets = IntArray(wordMatches.size) { i -> wordMatches[i].range.first }
                 val lengths = IntArray(wordMatches.size) { i -> wordMatches[i].value.length }
@@ -70,18 +90,27 @@ class RgbSpellCheckerService : SpellCheckerService() {
             }
         }
 
-        private fun buildSuggestionsForWord(word: String, limit: Int): Array<String> {
+        private fun buildSuggestionsForWord(word: String, limit: Int, learned: List<String>): Array<String> {
             val maxItems = limit.coerceIn(1, 6)
             return try {
-                val learned = KeyboardPrefs.getLearnedWordsRanked(this@RgbSpellCheckerService)
-                val list = HinglishTranslator.suggestWordCompletions(
-                    prefix = word,
+                val corrections = HinglishTranslator.spellCorrectionsForWord(
+                    rawWord = word,
                     limit = maxItems,
                     learnedWords = learned
                 )
-                if (list.isNotEmpty()) list.take(maxItems).toTypedArray() else arrayOf(word)
+                val completions = if (corrections.size < maxItems) {
+                    HinglishTranslator.suggestWordCompletions(
+                        prefix = word,
+                        limit = maxItems - corrections.size,
+                        learnedWords = learned
+                    )
+                } else emptyList()
+                (corrections + completions)
+                    .distinctBy { it.lowercase() }
+                    .take(maxItems)
+                    .toTypedArray()
             } catch (_: Exception) {
-                arrayOf(word)
+                emptyArray()
             }
         }
     }

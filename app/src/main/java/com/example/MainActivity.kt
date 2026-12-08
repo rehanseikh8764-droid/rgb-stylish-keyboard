@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -170,14 +171,17 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
     DisposableEffect(lifecycleOwner, context, activity) {
         val mainHandler = Handler(Looper.getMainLooper())
         val syncClipAndRefresh: () -> Unit = {
-            ScreenshotClipboardHelper.syncPrimaryClip(context)
+            ScreenshotClipboardHelper.syncPrimaryClipEntries(context)
             recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
         }
         val scheduleRetries: () -> Unit = {
             mainHandler.post(syncClipAndRefresh)
             mainHandler.postDelayed(syncClipAndRefresh, 250L)
             mainHandler.postDelayed(syncClipAndRefresh, 700L)
-            mainHandler.postDelayed(syncClipAndRefresh, 1200L)
+            mainHandler.postDelayed(syncClipAndRefresh, 1400L)
+            mainHandler.postDelayed(syncClipAndRefresh, 2200L)
+            mainHandler.postDelayed(syncClipAndRefresh, 3200L)
+            mainHandler.postDelayed(syncClipAndRefresh, 4500L)
         }
 
         val observer = LifecycleEventObserver { _, event ->
@@ -613,7 +617,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                     text = cat.shortLabel,
                                     fontSize = 11.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected && activeTheme.accentColor == Color(0xFFFFD000)) Color.Black else Color.White,
+                                    color = if (selected && KeyboardThemes.isLightAccent(activeTheme.accentInt)) Color(0xFF081420) else Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -712,7 +716,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                         SettingsCategory.TYPING -> {
                             AppSettingSwitchRow(
                                 title = "Red Spell-Check Wave",
-                                subtitle = "Show designing red wavy underline beneath every word",
+                                subtitle = "Underline misspelled words only",
                                 checked = spellCheckWaveEnabled,
                                 accentColor = activeTheme.accentColor
                             ) {
@@ -810,7 +814,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                             text = "${ap.label} Mode",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (selected && activeTheme.accentColor == Color(0xFFFFD000)) Color.Black else Color.White
+                                            color = if (selected && KeyboardThemes.isLightAccent(activeTheme.accentInt)) Color(0xFF081420) else Color.White
                                         )
                                     }
                                 }
@@ -882,7 +886,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                             th.name,
                                             fontSize = 11.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (selected && th.accentColor == Color(0xFFFFD000)) Color.Black else Color.White
+                                            color = if (selected && KeyboardThemes.isLightAccent(th.accentInt)) Color(0xFF081420) else Color.White
                                         )
                                     }
                                 }
@@ -913,7 +917,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                             mode.label,
                                             fontSize = 11.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (selected && mode == BorderGlowMode.DEEP_YELLOW) Color.Black else Color.White
+                                            color = if (selected && KeyboardThemes.isLightAccent(chipColor.toArgb())) Color(0xFF081420) else Color.White
                                         )
                                     }
                                 }
@@ -955,7 +959,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                             sz.label,
                                             fontSize = 11.5.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected && activeTheme.accentColor == Color(0xFFFFD000)) Color.Black else Color.White
+                                            color = if (selected && KeyboardThemes.isLightAccent(activeTheme.accentInt)) Color(0xFF081420) else Color.White
                                         )
                                     }
                                 }
@@ -985,7 +989,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                             oh.label,
                                             fontSize = 11.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected && activeTheme.accentColor == Color(0xFFFFD000)) Color.Black else Color.White,
+                                            color = if (selected && KeyboardThemes.isLightAccent(activeTheme.accentInt)) Color(0xFF081420) else Color.White,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1162,7 +1166,9 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                     val layout = testTextLayout ?: return@drawBehind
                                     val rawText = testTextValue.text
                                     if (!spellCheckWaveEnabled || rawText.isEmpty()) return@drawBehind
+                                    if (typingMode == TypingMode.HINGLISH_TO_HINDI) return@drawBehind
 
+                                    val learnedWords = KeyboardPrefs.getLearnedWordsRanked(context)
                                     val wordRegex = Regex("\\S+")
                                     val wavelength = 6.2.dp.toPx()
                                     val amplitude = 2.0.dp.toPx()
@@ -1171,9 +1177,11 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                     val stepPx = 1.5.dp.toPx().coerceAtLeast(2f)
 
                                     for (match in wordRegex.findAll(rawText)) {
+                                        if (HinglishTranslator.isKnownValidWord(match.value, learnedWords)) continue
                                         val wStart = match.range.first
                                         val wEndExclusive = (match.range.last + 1).coerceAtMost(rawText.length)
                                         if (wStart >= wEndExclusive) continue
+                                        if (currentWordRaw.isNotEmpty() && wEndExclusive == rawText.length) continue
 
                                         val firstLine = layout.getLineForOffset(wStart)
                                         val lastLine = layout.getLineForOffset((wEndExclusive - 1).coerceAtLeast(wStart))
@@ -1416,7 +1424,9 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                     if (word.isEmpty() || !autoConvertOnSpace || typingMode == TypingMode.ENGLISH) {
                         insertAtCursor(" ")
                         if (word.isNotEmpty()) {
-                            KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
+                            if (typingMode != TypingMode.ENGLISH || HinglishTranslator.isKnownValidWord(word)) {
+                                KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
+                            }
                             previousCommittedWord = word
                         }
                         currentWordRaw = ""
@@ -1473,7 +1483,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             TypingMode.ENGLISH -> Unit
                         }
                     } else {
-                        if (word.isNotEmpty()) {
+                        if (word.isNotEmpty() && (typingMode != TypingMode.ENGLISH || HinglishTranslator.isKnownValidWord(word))) {
                             KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                         }
                         insertAtCursor(punct)
@@ -1523,7 +1533,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             }
                             TypingMode.ENGLISH -> Unit
                         }
-                    } else if (word.isNotEmpty()) {
+                    } else if (word.isNotEmpty() && (typingMode != TypingMode.ENGLISH || HinglishTranslator.isKnownValidWord(word))) {
                         KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                     }
                     insertAtCursor("\n")

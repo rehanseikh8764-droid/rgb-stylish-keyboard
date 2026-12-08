@@ -1063,6 +1063,390 @@ object HinglishTranslator {
         return HindiCandidates(primary, candidates)
     }
 
+    private val extraDictionaryWords: List<String> = listOf(
+        "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by",
+        "can", "could", "did", "do", "does", "doing", "done", "each", "for", "from",
+        "had", "has", "have", "having", "he", "her", "here", "hers", "herself", "him",
+        "himself", "his", "how", "i", "if", "in", "into", "is", "it", "its", "itself",
+        "just", "let", "may", "me", "might", "more", "most", "much", "must", "my", "myself",
+        "no", "not", "now", "of", "off", "on", "only", "or", "other", "our", "ours",
+        "out", "over", "own", "same", "shall", "she", "should", "so", "some", "such",
+        "than", "that", "the", "their", "theirs", "them", "themselves", "then", "there",
+        "these", "they", "this", "those", "through", "to", "too", "under", "up", "very",
+        "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom",
+        "why", "will", "with", "would", "yes", "you", "your", "yours", "yourself",
+        "able", "above", "across", "act", "action", "actually", "add", "address", "after",
+        "again", "against", "age", "ago", "agree", "air", "all", "allow", "almost", "alone",
+        "along", "already", "also", "although", "always", "am", "among", "amount", "angry",
+        "animal", "another", "answer", "any", "anybody", "anymore", "anyone", "anything",
+        "anyway", "anywhere", "appear", "area", "around", "arrive", "art", "article", "ask",
+        "asked", "asking", "assume", "attention", "available", "avoid", "away", "awesome",
+        "baby", "back", "background", "bad", "bag", "balance", "ball", "bank", "bar", "base",
+        "basic", "beautiful", "became", "because", "become", "bed", "before", "begin", "behind",
+        "believe", "below", "best", "better", "between", "beyond", "big", "bill", "bird",
+        "birthday", "bit", "black", "block", "blood", "blue", "board", "body", "book", "both",
+        "box", "boy", "break", "breakfast", "bright", "bring", "brother", "brought", "brown",
+        "build", "building", "bus", "business", "busy", "buy", "buying", "bought",
+        "cake", "call", "called", "calling", "came", "camera", "cant", "cannot", "car", "card",
+        "care", "careful", "carry", "case", "cat", "catch", "cause", "center", "certain",
+        "chair", "chance", "change", "changed", "channel", "charge", "chat", "cheap", "check",
+        "checked", "child", "children", "choice", "choose", "city", "class", "clean", "clear",
+        "close", "closed", "clothes", "cloud", "club", "coffee", "cold", "collect", "college",
+        "color", "colour", "come", "comes", "coming", "comment", "common", "company", "compare",
+        "complete", "computer", "condition", "confirm", "connect", "consider", "contact",
+        "continue", "control", "conversation", "cook", "cool", "copy", "correct", "cost",
+        "count", "country", "couple", "course", "cover", "create", "created", "credit", "cup",
+        "current", "custom", "cut", "cute",
+        "dad", "daily", "dance", "dark", "data", "date", "daughter", "day", "days", "dead",
+        "deal", "dear", "decide", "deep", "default", "delete", "deleted", "delivery", "depend",
+        "describe", "design", "desk", "detail", "develop", "device", "didnt", "die", "different",
+        "difficult", "dinner", "direct", "dirty", "discuss", "disease", "doctor", "document",
+        "doesnt", "dog", "dont", "door", "double", "doubt", "down", "download", "downloaded",
+        "draw", "dream", "dress", "drink", "drive", "driver", "drop", "during", "dust",
+        "early", "earth", "east", "easy", "eat", "eaten", "eating", "edit", "education",
+        "effect", "effort", "either", "else", "email", "emoji", "emojis", "empty", "end",
+        "energy", "enjoy", "enough", "enter", "entire", "error", "especially", "even",
+        "evening", "event", "ever", "every", "everybody", "everyone", "everything", "everywhere",
+        "exact", "exactly", "example", "excellent", "except", "excuse", "exist", "expect",
+        "experience", "explain", "extra", "eye", "eyes",
+        "face", "fact", "fail", "fake", "fall", "family", "famous", "fan", "far", "farm",
+        "fast", "fat", "father", "fault", "favorite", "favourite", "fear", "feature", "feel",
+        "feeling", "feels", "feet", "fell", "felt", "few", "field", "fight", "figure", "file",
+        "files", "fill", "film", "final", "finally", "find", "finds", "fine", "finger", "finish",
+        "finished", "fire", "first", "fish", "fit", "five", "fix", "fixed", "fixing", "floor",
+        "flow", "flower", "fly", "focus", "folder", "follow", "food", "foot", "football",
+        "force", "forget", "forgot", "form", "forward", "found", "four", "free", "fresh",
+        "friend", "friends", "front", "fruit", "full", "fun", "funny", "future",
+        "game", "games", "garden", "gate", "gave", "general", "get", "gets", "getting", "gift",
+        "girl", "girls", "give", "given", "gives", "giving", "glad", "glass", "glow", "go",
+        "goes", "going", "gold", "gone", "good", "google", "got", "gotten", "government",
+        "great", "green", "grey", "gray", "ground", "group", "grow", "guess", "guide", "gun",
+        "habit", "hair", "half", "hall", "hand", "hands", "handle", "hang", "happen", "happened",
+        "happy", "hard", "harm", "hasnt", "hat", "hate", "havent", "head", "health", "hear",
+        "heard", "heart", "heat", "heavy", "hello", "help", "helped", "helping", "hi", "hide",
+        "high", "history", "hit", "hold", "holiday", "home", "honest", "hope", "hospital", "hot",
+        "hotel", "hour", "hours", "house", "however", "huge", "human", "hundred", "hungry",
+        "hurry", "hurt", "husband",
+        "idea", "im", "image", "images", "imagine", "immediately", "important", "improve",
+        "include", "including", "increase", "indeed", "india", "indian", "info", "information",
+        "inside", "install", "instead", "interesting", "internet", "interview", "introduce",
+        "issue", "item", "items",
+        "job", "jobs", "join", "joke", "journey", "joy", "judge", "juice", "jump", "june",
+        "keep", "keeping", "kept", "key", "keyboard", "keys", "kick", "kid", "kids", "kill",
+        "kind", "king", "kitchen", "knew", "know", "knowing", "known", "knows",
+        "lady", "land", "language", "large", "last", "late", "later", "laugh", "law", "lay",
+        "lead", "leader", "learn", "learning", "least", "leave", "leaving", "left", "leg",
+        "less", "lesson", "letter", "letters", "level", "library", "lie", "life", "light",
+        "like", "liked", "likely", "likes", "line", "link", "list", "listen", "little", "live",
+        "living", "load", "local", "lock", "login", "lonely", "long", "look", "looked", "looking",
+        "looks", "loose", "lose", "loss", "lost", "lot", "loud", "love", "loved", "lovely",
+        "loves", "low", "luck", "lucky", "lunch",
+        "machine", "mad", "made", "magic", "mail", "main", "mainly", "make", "makes", "making",
+        "man", "manage", "manager", "many", "map", "mark", "market", "marry", "master", "match",
+        "matter", "maybe", "meal", "mean", "meaning", "means", "measure", "meat", "media",
+        "medical", "meet", "meeting", "member", "memory", "men", "mention", "message", "messages",
+        "met", "method", "middle", "mile", "milk", "million", "mind", "mine", "minute", "minutes",
+        "miss", "missed", "missing", "mistake", "mix", "mobile", "mode", "model", "modern",
+        "moment", "monday", "money", "month", "months", "mood", "moon", "morning", "mother",
+        "mountain", "mouse", "mouth", "move", "movement", "movie", "movies", "music",
+        "name", "names", "nation", "natural", "nature", "near", "nearly", "necessary", "neck",
+        "need", "needed", "needs", "neither", "neon", "network", "never", "new", "news", "next",
+        "nice", "night", "nine", "nobody", "noise", "none", "noon", "normal", "north", "nose",
+        "note", "notebook", "notepad", "notes", "nothing", "notice", "number", "numbers",
+        "object", "obtain", "obvious", "occur", "ocean", "offer", "office", "often", "oil",
+        "ok", "okay", "old", "once", "one", "online", "open", "opened", "opening", "opinion",
+        "opportunity", "option", "options", "orange", "order", "outside", "own", "owner",
+        "pack", "page", "pages", "paid", "pain", "paint", "pair", "paper", "parent", "park",
+        "part", "particular", "party", "pass", "passed", "password", "past", "paste", "path",
+        "patient", "pattern", "pay", "paying", "payment", "peace", "pen", "people", "per",
+        "percent", "perfect", "perform", "perhaps", "period", "permanent", "permanently",
+        "permission", "person", "personal", "phone", "photo", "photos", "pick", "picture",
+        "pictures", "piece", "pin", "pink", "place", "plan", "plane", "plant", "play", "played",
+        "player", "playing", "pleasant", "please", "plus", "pocket", "point", "police", "policy",
+        "poor", "popular", "position", "possible", "post", "pot", "pound", "power", "practice",
+        "prepare", "present", "press", "pretty", "prevent", "price", "print", "private",
+        "probably", "problem", "problems", "process", "produce", "product", "professional",
+        "profile", "profit", "program", "progress", "project", "promise", "proper", "protect",
+        "proud", "prove", "provide", "public", "pull", "purple", "purpose", "push", "put",
+        "quality", "queen", "question", "questions", "quick", "quickly", "quiet", "quite",
+        "radio", "rain", "rainbow", "raise", "ran", "range", "rate", "rather", "reach", "read",
+        "reading", "ready", "real", "realize", "really", "reason", "receive", "received",
+        "recent", "recognize", "record", "recording", "red", "reduce", "reflect", "refuse",
+        "region", "regular", "relate", "relation", "remember", "remove", "repeat", "replace",
+        "reply", "report", "represent", "request", "require", "research", "respect", "respond",
+        "response", "rest", "result", "results", "return", "review", "rgb", "rich", "ride",
+        "right", "ring", "rise", "risk", "river", "road", "rock", "role", "room", "round",
+        "rule", "run", "running", "runs",
+        "sad", "safe", "said", "sail", "sale", "salt", "sand", "sat", "save", "saved", "saving",
+        "saw", "say", "saying", "says", "school", "science", "score", "screen", "screenshot",
+        "screenshots", "sea", "search", "season", "seat", "second", "secret", "section",
+        "security", "see", "seeing", "seem", "seems", "seen", "select", "selected", "self",
+        "sell", "send", "sending", "sense", "sent", "sentence", "separate", "serious", "serve",
+        "service", "set", "setting", "settings", "seven", "several", "shake", "shape", "share",
+        "shared", "sharing", "sharp", "sheet", "shine", "ship", "shirt", "shoe", "shoes", "shop",
+        "short", "shot", "show", "shown", "shows", "shut", "sick", "side", "sign", "signal",
+        "silent", "silver", "similar", "simple", "simply", "since", "sing", "single", "sister",
+        "sit", "site", "situation", "six", "size", "skill", "skin", "sky", "sleep", "sleeping",
+        "slow", "slowly", "small", "smart", "smell", "smile", "smoke", "snow", "social",
+        "software", "sold", "soldier", "solid", "solution", "solve", "somebody", "someone",
+        "something", "sometimes", "somewhere", "son", "song", "songs", "soon", "sorry", "sort",
+        "sound", "sounds", "south", "space", "speak", "speaking", "special", "speed", "spell",
+        "spelling", "spend", "spent", "spirit", "spoke", "sport", "spot", "spread", "spring",
+        "square", "stage", "stand", "standard", "star", "start", "started", "starting", "state",
+        "station", "status", "stay", "step", "stick", "still", "stock", "stone", "stood", "stop",
+        "stopped", "store", "story", "straight", "strange", "street", "strong", "student",
+        "students", "study", "stuff", "style", "stylish", "subject", "subscribe", "success",
+        "sudden", "suddenly", "suffer", "sugar", "suggest", "suggestion", "suggestions", "suit",
+        "summer", "sun", "sunday", "super", "supply", "support", "suppose", "sure", "surface",
+        "surprise", "sweet", "swim", "swipe", "switch", "symbol", "symbols", "system",
+        "table", "take", "taken", "takes", "taking", "talk", "talking", "talks", "tall", "tap",
+        "task", "taste", "tax", "tea", "teach", "teacher", "team", "tear", "tell", "telling",
+        "tells", "ten", "term", "test", "text", "thank", "thanks", "thats", "theme", "themes",
+        "therefore", "theyre", "thick", "thin", "thing", "things", "think", "thinking", "thinks",
+        "third", "thirsty", "thirty", "thought", "thousand", "three", "threw", "throw", "ticket",
+        "tight", "till", "time", "times", "tiny", "tired", "title", "today", "together", "told",
+        "tomorrow", "tone", "tonight", "took", "tool", "tools", "tooth", "top", "topic", "total",
+        "touch", "toward", "towards", "town", "track", "trade", "train", "training", "translate",
+        "translation", "travel", "tree", "trend", "trial", "trick", "trip", "trouble", "true",
+        "trust", "truth", "try", "trying", "tuesday", "turn", "turned", "twelve", "twenty",
+        "twice", "two", "type", "typing",
+        "uncle", "understand", "unit", "unite", "university", "unless", "unpin", "until",
+        "update", "updated", "upload", "uploaded", "upon", "use", "used", "useful", "user",
+        "users", "using", "usual", "usually",
+        "vacation", "value", "various", "vegetable", "version", "vibration", "video", "videos",
+        "view", "village", "visit", "voice", "volume", "vote",
+        "wait", "waiting", "wake", "walk", "wall", "want", "wanted", "wants", "war", "warm",
+        "wash", "wasnt", "waste", "watch", "water", "wave", "way", "ways", "weak", "wear",
+        "weather", "website", "wednesday", "week", "weekend", "weeks", "weight", "welcome",
+        "well", "went", "werent", "west", "whats", "whatever", "wheel", "whether", "white",
+        "whole", "whos", "whose", "wide", "wife", "wild", "win", "wind", "window", "windows",
+        "wine", "winter", "wise", "wish", "within", "without", "woman", "women", "wonder",
+        "wonderful", "wood", "word", "words", "wore", "work", "worked", "working", "works",
+        "world", "worry", "worse", "worst", "worth", "write", "writing", "written", "wrong",
+        "wrote",
+        "yard", "yeah", "year", "years", "yellow", "yesterday", "yet", "youre", "youve", "young",
+        "youll", "youtube", "zero", "zone"
+    )
+
+    private val hinglishExtraWords: List<String> = listOf(
+        "aa", "aag", "aaj", "aana", "aao", "aap", "aapka", "aapke", "aapki", "aashirwad",
+        "aaya", "aaye", "aayi", "ab", "abhi", "accha", "acha", "achha", "agar", "ager",
+        "akela", "alag", "andar", "apna", "apne", "apni", "arey", "aur", "awaz",
+        "baad", "baar", "baarish", "baat", "baatein", "baba", "bacha", "bachcha", "bada",
+        "badal", "badi", "badhiya", "badiya", "bahar", "bahot", "bahut", "baith", "baitho",
+        "bana", "banao", "banaya", "band", "barish", "bas", "bata", "batao", "bataya",
+        "behen", "behn", "bhabhi", "bhag", "bhagwan", "bhai", "bhaiya", "bhao", "bhej",
+        "bheja", "bhejo", "bhi", "bhiya", "bhool", "bilkul", "bohot", "boht", "bol", "bola",
+        "boli", "bolo", "bolna", "bura",
+        "chacha", "chachi", "chahiye", "chahta", "chahti", "chal", "chala", "chale", "chali",
+        "chalo", "chalta", "chalte", "chalti", "cheez", "chhota", "chhote", "chhoti", "chinta",
+        "chota", "chote", "choti", "chup",
+        "dada", "dadi", "dar", "dard", "das", "de", "dekh", "dekha", "dekho", "dekhna",
+        "dena", "der", "desh", "dhan", "dhanyavaad", "dhanyawad", "dheere", "dhoop", "dil",
+        "din", "diya", "do", "dono", "doodh", "dost", "dukh", "duniya", "door",
+        "ek", "ekdam", "ekdum",
+        "fayda", "fikar", "fir", "firse",
+        "gaana", "galat", "galti", "gaon", "garmi", "gaya", "gaye", "gayi", "ghar", "ghoom",
+        "gussa",
+        "ha", "haa", "haan", "haal", "hai", "hain", "hal", "ham", "hamara", "hamare", "hamari",
+        "hamesha", "han", "har", "has", "hawa", "hazaar", "he", "hi", "hisab", "hn", "ho",
+        "hoga", "hoge", "hogi", "hona", "honge", "hoon", "hota", "hote", "hoti", "hu", "hua",
+        "hue", "hui", "hum", "humara", "humare", "humari", "hume", "humein", "humesha", "hun",
+        "idhar", "inhe", "inka", "inke", "inki", "intezar", "is", "iska", "iske", "iski", "isme",
+        "itna", "itne", "itni",
+        "ja", "jaana", "jaao", "jab", "jagah", "jaldi", "jana", "jao", "jaroor", "jarur",
+        "jata", "jate", "jati", "jawab", "ji", "jindagi", "jisse", "jo", "jyada",
+        "ka", "kaam", "kab", "kabhi", "kaha", "kahan", "kaho", "kaise", "kaisa", "kaisi",
+        "kal", "kam", "kar", "kara", "karenge", "kare", "kari", "karke", "karna", "karne",
+        "karni", "karo", "karta", "karte", "karti", "kaun", "ke", "kehna", "kha", "khabar",
+        "khali", "khana", "khao", "kharab", "kharcha", "khas", "khata", "khatam", "khaya",
+        "khel", "khud", "khush", "khushi", "ki", "kidhar", "kijiye", "kis", "kisi", "kiska",
+        "kiske", "kiski", "kitna", "kitne", "kitni", "kiya", "ko", "koi", "kon", "kuch",
+        "kuchh", "kutta", "kya", "kyon", "kyu", "kyun", "kyunki",
+        "la", "ladka", "ladki", "lag", "laga", "lage", "lagi", "lagta", "lagte", "lagti",
+        "lao", "le", "lekin", "lena", "liya", "liye", "lo", "log",
+        "maaf", "maa", "maana", "madad", "magar", "mai", "main", "maine", "maja", "mama",
+        "mann", "mar", "mast", "mat", "matlab", "mausam", "maza", "mazaa", "me", "mein",
+        "mera", "mere", "meri", "mil", "mila", "mile", "mili", "milna", "milo", "milte",
+        "milti", "mithai", "mubarak", "mujhe", "mujhko", "mushkil",
+        "na", "naam", "nahi", "nahin", "nakhra", "namaskar", "namaste", "nasha", "naya", "nayi",
+        "naye", "ne", "neeche", "nhi", "niche", "nind", "nokri",
+        "paani", "paas", "pad", "pada", "padh", "padhna", "padho", "pahle", "paisa", "paise",
+        "pakka", "pani", "par", "pareshan", "parso", "pata", "pe", "peena", "pehle", "phir",
+        "pi", "piya", "piyo", "pooch", "poochho", "poora", "pura", "pyaar", "pyar",
+        "raat", "raha", "rahe", "rahi", "rahna", "raho", "rakh", "rakha", "rakho", "raasta",
+        "rasta", "rishta", "ro", "rona", "roti", "ruk", "ruko",
+        "saal", "saath", "sab", "sabhi", "sabse", "sach", "sahi", "sakta", "sakte", "sakti",
+        "samajh", "samay", "samjha", "samjhe", "samjho", "sath", "se", "shaam", "shaadi",
+        "shadi", "shahar", "sham", "sharam", "shayad", "shehar", "shukriya", "sirf", "so",
+        "soch", "socha", "socho", "sona", "subah", "sun", "suna", "sunao", "sunna", "suno",
+        "tab", "tak", "taraf", "tareeka", "tarika", "teek", "tera", "tere", "teri", "tha",
+        "the", "theek", "thi", "thik", "thoda", "thode", "thodi", "to", "toh", "tu", "tujhe",
+        "tum", "tumhara", "tumhare", "tumhari", "tumhe", "tumko",
+        "udhar", "umeed", "unhe", "unka", "unke", "unki", "upar", "us", "uska", "uske", "uski",
+        "usne", "uth", "utho",
+        "waah", "wah", "waha", "wahan", "waise", "wala", "wale", "wali", "waqt", "wapas",
+        "wo", "woh",
+        "ya", "yaad", "yaar", "yaha", "yahan", "ye", "yeh", "yehi", "yr",
+        "zara", "zaroor", "zaroori", "zarur", "zindagi", "zyada"
+    )
+
+    private val allValidWords: Set<String> by lazy {
+        buildSet {
+            addAll(extraDictionaryWords)
+            addAll(hinglishExtraWords)
+            addAll(suggestionVocab.map { it.lowercase() })
+            addAll(commonPriorityWords.map { it.lowercase() })
+            addAll(hindiDict.keys.map { it.lowercase() })
+            addAll(wordToEnglish.keys.map { it.lowercase() })
+            wordToEnglish.values.forEach { phrase ->
+                phrase.lowercase().split(" ").forEach { tok ->
+                    if (tok.isNotBlank()) add(tok)
+                }
+            }
+            nextWordEnglishMap.values.forEach { list ->
+                list.forEach { item ->
+                    item.lowercase().split(" ").forEach { tok ->
+                        if (tok.isNotBlank()) add(tok)
+                    }
+                }
+            }
+        }
+    }
+
+    private val correctionCorpus: List<String> by lazy {
+        allValidWords
+            .filter { it.length >= 2 && it.all { ch -> ch in 'a'..'z' } }
+            .sorted()
+    }
+
+    fun isKnownValidWord(rawWord: String, learnedWords: Collection<String> = emptyList()): Boolean {
+        val clean = rawWord.trim()
+            .trim('.', ',', '!', '?', ':', ';', '"', '\'', '(', ')', '[', ']', '{', '}', '।')
+        if (clean.isEmpty() || clean.length <= 1) return true
+        // Skip URLs, emails, handles, numbers, or Devanagari script
+        if (clean.any { it in '\u0900'..'\u097F' } ||
+            clean.any { it.isDigit() } ||
+            clean.contains("@") ||
+            clean.contains("://") ||
+            clean.contains(".")
+        ) {
+            return true
+        }
+        // Only check alphabetic Latin tokens (plus apostrophe)
+        val alphaOnly = clean.filter { it in 'a'..'z' || it in 'A'..'Z' }.lowercase()
+        if (alphaOnly.length <= 1) return true
+        val lower = clean.lowercase()
+
+        if (lower in allValidWords || alphaOnly in allValidWords) return true
+        if (learnedWords.any { it.equals(clean, ignoreCase = true) || it.equals(alphaOnly, ignoreCase = true) }) {
+            return true
+        }
+
+        // Common English inflections (-s, -es, -ed, -ing, -ly, -er)
+        if (alphaOnly.length >= 4) {
+            if (alphaOnly.endsWith("s") && alphaOnly.dropLast(1) in allValidWords) return true
+            if (alphaOnly.endsWith("es") && alphaOnly.dropLast(2) in allValidWords) return true
+            if (alphaOnly.endsWith("ed")) {
+                val stem = alphaOnly.dropLast(2)
+                if (stem in allValidWords || (stem + "e") in allValidWords) return true
+            }
+            if (alphaOnly.endsWith("ing") && alphaOnly.length >= 5) {
+                val stem = alphaOnly.dropLast(3)
+                if (stem in allValidWords || (stem + "e") in allValidWords) return true
+            }
+            if (alphaOnly.endsWith("ly") && alphaOnly.dropLast(2) in allValidWords) return true
+            if (alphaOnly.endsWith("er") && (alphaOnly.dropLast(2) in allValidWords || alphaOnly.dropLast(1) in allValidWords)) return true
+        }
+        return false
+    }
+
+    private fun damerauLevenshteinWeighted(a: String, b: String): Float {
+        val m = a.length
+        val n = b.length
+        val dp = Array(m + 1) { FloatArray(n + 1) }
+        for (i in 0..m) dp[i][0] = i.toFloat()
+        for (j in 0..n) dp[0][j] = j.toFloat()
+
+        for (i in 1..m) {
+            for (j in 1..n) {
+                val chA = a[i - 1]
+                val chB = b[j - 1]
+                val subCost = when {
+                    chA == chB -> 0f
+                    keyDist(chA, chB) <= 1.25f -> 0.65f
+                    else -> 1.0f
+                }
+                var best = minOf(
+                    dp[i - 1][j] + 1.0f,
+                    dp[i][j - 1] + 1.0f,
+                    dp[i - 1][j - 1] + subCost
+                )
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    best = minOf(best, dp[i - 2][j - 2] + 0.60f)
+                }
+                dp[i][j] = best
+            }
+        }
+        return dp[m][n]
+    }
+
+    /**
+     * Returns genuine spelling corrections for a misspelled word using weighted Damerau-Levenshtein
+     * and QWERTY proximity, never echoing random gibberish back.
+     */
+    fun spellCorrectionsForWord(
+        rawWord: String,
+        limit: Int = 5,
+        learnedWords: List<String> = emptyList()
+    ): List<String> {
+        val clean = rawWord.trim()
+            .trim('.', ',', '!', '?', ':', ';', '"', '\'', '(', ')', '[', ']', '{', '}', '।')
+            .lowercase()
+            .filter { it in 'a'..'z' }
+        if (clean.length < 2) return emptyList()
+
+        val collapsedQuery = collapseConsecutiveChars(clean)
+        val maxDist = when {
+            clean.length <= 3 -> 1.35f
+            clean.length <= 6 -> 2.1f
+            else -> 2.8f
+        }
+        val maxLenDiff = if (clean.length <= 4) 2 else 3
+
+        val candidates = (learnedWords.map { it.lowercase() }.filter { it.length >= 2 && it.all { c -> c in 'a'..'z' } } + correctionCorpus)
+            .distinct()
+
+        val scored = mutableListOf<Pair<String, Float>>()
+        for (cand in candidates) {
+            if (cand == clean) continue
+            if (kotlin.math.abs(cand.length - clean.length) > maxLenDiff) continue
+            val dist = damerauLevenshteinWeighted(clean, cand)
+            val collapsedDist = if (collapsedQuery != clean) {
+                damerauLevenshteinWeighted(collapsedQuery, cand) + 0.25f
+            } else {
+                dist
+            }
+            val bestDist = minOf(dist, collapsedDist)
+            if (bestDist <= maxDist) {
+                val firstBonus = if (cand.first() == clean.first()) -0.25f else 0f
+                val priorityBonus = if (cand in commonPriorityWords) -0.15f else 0f
+                scored.add(cand to (bestDist + firstBonus + priorityBonus))
+            }
+        }
+
+        val preserveTitleCase = rawWord.isNotEmpty() && rawWord.first().isUpperCase() &&
+            (rawWord.length == 1 || rawWord.drop(1).any { it.isLowerCase() })
+
+        return scored
+            .sortedBy { it.second }
+            .map { pair ->
+                if (preserveTitleCase) pair.first.replaceFirstChar { it.uppercase() } else pair.first
+            }
+            .distinctBy { it.lowercase() }
+            .take(limit)
+    }
+
     private val starterEnglish = listOf("Hello", "Please", "Thank you", "Yes", "Okay", "Good", "Send", "Check")
     private val starterHindi = listOf("क्या", "भाई", "हाँ", "ठीक", "अच्छा", "नमस्ते", "बहुत", "नहीं")
     private val starterHinglishToEng = listOf("How are you?", "I am fine", "Please", "Thank you", "No problem", "Okay")
@@ -1101,8 +1485,8 @@ object HinglishTranslator {
     }
 
     /**
-     * Returns up to 12 distinct suggestions for a horizontally scrollable suggestion bar.
-     * Prioritizes user's saved words, exact prefix completions, and contextual words so the bar is never half-empty.
+     * Returns relevant prefix completions, spell corrections, and next-word predictions
+     * without injecting unrelated starter phrases or raw gibberish typos while typing.
      */
     fun suggestionsForTyping(
         currentWordRaw: String,
@@ -1144,7 +1528,7 @@ object HinglishTranslator {
                         if (comp.any { ch -> ch in '\u0900'..'\u097F' }) comp else transliterateToHindi(comp).primary
                     }
                 } else emptyList()
-                (learnedMatches + base + extra + starterHindi).distinct().take(limit)
+                (learnedMatches + base + extra).distinct().take(limit)
             }
             TypingMode.HINGLISH_TO_ENGLISH -> {
                 val combined = (clauseWords + word).filter { it.isNotBlank() }.joinToString(" ")
@@ -1152,7 +1536,10 @@ object HinglishTranslator {
                 val prefixSugg = if (autoSuggestionsEnabled) {
                     suggestWordCompletions(word, limit, learnedWords).map { matchTypedCase(word, it) }
                 } else emptyList()
-                (phraseRes + prefixSugg + starterHinglishToEng).distinctBy { it.lowercase() }.take(limit)
+                val corrections = if (autoSuggestionsEnabled && word.length >= 3 && !isKnownValidWord(word, learnedWords)) {
+                    spellCorrectionsForWord(word, 4, learnedWords)
+                } else emptyList()
+                (phraseRes + prefixSugg + corrections).distinctBy { it.lowercase() }.take(limit)
             }
             TypingMode.ENGLISH -> {
                 if (!autoSuggestionsEnabled) emptyList()
@@ -1160,16 +1547,20 @@ object HinglishTranslator {
                     val comps = suggestWordCompletions(word, limit, learnedWords).map { matchTypedCase(word, it) }
                     val relatedNext = (learnedBigrams[lower].orEmpty() + nextWordEnglishMap[lower].orEmpty())
                         .map { matchTypedCase(word, it) }
-                    val isKnownComplete = learnedWords.any { it.equals(word, ignoreCase = true) } ||
-                        suggestionVocab.any { it.equals(lower, ignoreCase = true) }
-                    val combined = if (isKnownComplete && comps.size <= 3) {
-                        // Complete word typed (e.g. "NOTES"): show matching completions + follow-up words + typed word
-                        comps + listOf(word) + relatedNext + starterEnglish.map { matchTypedCase(word, it) }
-                    } else if (word.length == 1) {
-                        comps + listOf(word) + starterEnglish
+                    val isKnownComplete = isKnownValidWord(word, learnedWords)
+                    val corrections = if (!isKnownComplete && word.length >= 2) {
+                        spellCorrectionsForWord(word, 5, learnedWords)
                     } else {
-                        // Partial word (e.g. "NO", "NOT", "GH"): prioritize completions & learned matches right upfront!
-                        comps + listOf(word) + relatedNext + learnedWords.take(4)
+                        emptyList()
+                    }
+                    val combined = if (isKnownComplete && comps.size <= 3) {
+                        listOf(word) + comps + relatedNext
+                    } else if (word.length == 1) {
+                        listOf(word) + comps
+                    } else if (comps.isEmpty() && corrections.isNotEmpty()) {
+                        corrections + listOf(word)
+                    } else {
+                        comps + corrections + listOf(word) + relatedNext
                     }
                     combined.distinctBy { it.lowercase() }.take(limit)
                 }

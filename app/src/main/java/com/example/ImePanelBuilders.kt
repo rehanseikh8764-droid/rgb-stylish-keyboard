@@ -26,7 +26,17 @@ internal class ImePanelCallbacks(
     val onToggleRgbEnabled: () -> Unit,
     val getAppearance: () -> KeyboardAppearance,
     val onToggleAppearance: () -> Unit,
-    val getClipboardHistory: () -> List<String>,
+    val getClipEntries: () -> List<ClipEntry>,
+    val isClipboardSelectionMode: () -> Boolean,
+    val getSelectedClipIds: () -> Set<String>,
+    val onToggleClipboardSelectionMode: () -> Unit,
+    val onToggleClipSelection: (String) -> Unit,
+    val onSelectAllClips: () -> Unit,
+    val onTogglePinClip: (String) -> Unit,
+    val onPinSelectedClips: () -> Unit,
+    val onDeleteClipEntry: (String) -> Unit,
+    val onDeleteSelectedClips: () -> Unit,
+    val onClearUnpinnedClips: () -> Unit,
     val getRecentScreenshotUri: () -> String?,
     val getRecentEmojis: () -> List<String>,
     val getSettingsCategory: () -> SettingsCategory,
@@ -43,8 +53,6 @@ internal class ImePanelCallbacks(
     val onInsertText: (String) -> Unit,
     val onInsertEmoji: (String) -> Unit,
     val onCopyCurrent: () -> Unit,
-    val onDeleteClipItem: (String) -> Unit,
-    val onClearClips: () -> Unit,
     val onUploadScreenshot: (String) -> Unit,
     val onDismissScreenshot: () -> Unit,
     val onSendDpad: (Int) -> Unit,
@@ -103,6 +111,9 @@ internal object ImePanelBuilders {
             )
         }
     }
+
+    private fun selectedFg(accentInt: Int): Int =
+        if (KeyboardThemes.isLightAccent(accentInt)) AndroidColor.parseColor("#081420") else AndroidColor.WHITE
 
     fun pillBg(fillColor: Int, strokeColor: Int, radiusDp: Float, density: Float): GradientDrawable {
         return GradientDrawable().apply {
@@ -261,7 +272,7 @@ internal object ImePanelBuilders {
                 text = label
                 textSize = 11f
                 typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (selected) AndroidColor.WHITE else pal.textPrimary)
+                setTextColor(if (selected) selectedFg(theme.accentInt) else pal.textPrimary)
                 gravity = Gravity.CENTER
                 background = pillBg(
                     if (selected) theme.accentInt else pal.cardBg,
@@ -372,7 +383,7 @@ internal object ImePanelBuilders {
                 text = cat.title
                 textSize = 11f
                 typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (selected) AndroidColor.WHITE else pal.textPrimary)
+                setTextColor(if (selected) selectedFg(theme.accentInt) else pal.textPrimary)
                 gravity = Gravity.CENTER
                 setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
                 background = pillBg(
@@ -500,51 +511,118 @@ internal object ImePanelBuilders {
     fun buildClipboardPanel(ctx: Context, container: LinearLayout, density: Float, cb: ImePanelCallbacks) {
         val theme = cb.activeTheme()
         val pal = palette(cb)
+        val entries = cb.getClipEntries()
+        val inSelectMode = cb.isClipboardSelectionMode()
+        val selectedIds = cb.getSelectedClipIds()
 
-        // Keep ONLY Select All & Clear All — NO Paste Latest, NO emoji icons
-        val actionRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt()).apply {
-                bottomMargin = (5 * density).toInt()
-            }
-        }
-        fun addActionBtn(label: String, color: Int, onClick: () -> Unit) {
-            actionRow.addView(TextView(ctx).apply {
-                text = label
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(color)
+        if (entries.isEmpty()) {
+            val emptyBox = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = pillBg(pal.cardBg, pal.border, 8f, density)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { onClick() }
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                    marginEnd = (4 * density).toInt()
-                }
-            })
-        }
-        addActionBtn("Select All", pal.textPrimary) { cb.onSelectAll() }
-        addActionBtn("Clear All", AndroidColor.parseColor("#E53935")) { cb.onClearClips() }
-        container.addView(actionRow)
-
-        val scUri = cb.getRecentScreenshotUri()
-        val clips = cb.getClipboardHistory()
-
-        if (clips.isEmpty() && scUri == null) {
-            // Pure clean empty space with subtle monochrome vector icon (zero emoji icons)
-            val emptyBox = FrameLayout(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
             }
             emptyBox.addView(ImageView(ctx).apply {
                 setImageResource(R.drawable.ic_clipboard_clean)
                 setColorFilter(pal.textSecondary)
-                alpha = 0.25f
-                layoutParams = FrameLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt(), Gravity.CENTER)
+                alpha = 0.28f
+                layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()).apply {
+                    bottomMargin = (6 * density).toInt()
+                }
+            })
+            emptyBox.addView(TextView(ctx).apply {
+                text = "Copied text & screenshots appear here"
+                textSize = 11f
+                setTextColor(pal.textSecondary)
+                alpha = 0.65f
+                gravity = Gravity.CENTER
             })
             container.addView(emptyBox)
             return
         }
+
+        // Slim header: clean count + Select pill when idle; compact multi-select bar only when active
+        val headerRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (30 * density).toInt()).apply {
+                bottomMargin = (4 * density).toInt()
+            }
+        }
+        fun addMiniPill(label: String, bg: Int, stroke: Int, textColor: Int, weight: Float = 0f, onClick: () -> Unit) {
+            headerRow.addView(TextView(ctx).apply {
+                text = label
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(textColor)
+                gravity = Gravity.CENTER
+                setPadding((9 * density).toInt(), 0, (9 * density).toInt(), 0)
+                background = pillBg(bg, stroke, 7f, density)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+                layoutParams = if (weight > 0f) {
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight).apply {
+                        marginEnd = (4 * density).toInt()
+                    }
+                } else {
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT).apply {
+                        marginStart = (4 * density).toInt()
+                    }
+                }
+            })
+        }
+
+        if (!inSelectMode) {
+            val pinnedCount = entries.count { it.pinned }
+            val countLabel = if (pinnedCount > 0) {
+                "Clipboard (${entries.size}) • $pinnedCount pinned"
+            } else {
+                "Clipboard (${entries.size})"
+            }
+            headerRow.addView(TextView(ctx).apply {
+                text = countLabel
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(pal.textSecondary)
+                setPadding((4 * density).toInt(), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addMiniPill("Select", pal.cardBg, pal.border, pal.textPrimary) {
+                cb.onToggleClipboardSelectionMode()
+            }
+        } else {
+            val selCount = selectedIds.size
+            val allSelected = selCount == entries.size && entries.isNotEmpty()
+            addMiniPill(
+                if (allSelected) "None" else "All",
+                pal.cardBg,
+                pal.border,
+                pal.textPrimary,
+                weight = 1f
+            ) { cb.onSelectAllClips() }
+            addMiniPill(
+                if (selCount > 0) "Pin ($selCount)" else "Pin",
+                pal.cardBg,
+                theme.accentInt,
+                theme.accentInt,
+                weight = 1f
+            ) { cb.onPinSelectedClips() }
+            addMiniPill(
+                if (selCount > 0) "Delete ($selCount)" else "Delete",
+                pal.cardBg,
+                if (selCount > 0) AndroidColor.parseColor("#E53935") else pal.border,
+                if (selCount > 0) AndroidColor.parseColor("#E53935") else pal.textSecondary,
+                weight = 1.15f
+            ) { cb.onDeleteSelectedClips() }
+            addMiniPill(
+                "Done",
+                theme.accentInt,
+                theme.accentInt,
+                selectedFg(theme.accentInt),
+                weight = 0.85f
+            ) { cb.onToggleClipboardSelectionMode() }
+        }
+        container.addView(headerRow)
 
         val scroll = ScrollView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -554,93 +632,155 @@ internal object ImePanelBuilders {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
-        if (scUri != null) {
-            val bmp = ScreenshotClipboardHelper.loadThumbnail(ctx, scUri, 120)
-            val scRow = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = pillBg(pal.selectedBg, theme.accentInt, 9f, density)
-                setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = (5 * density).toInt()
-                }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { cb.onUploadScreenshot(scUri) }
+        for (entry in entries) {
+            val isSelected = inSelectMode && (entry.id in selectedIds)
+            val rowBg = when {
+                isSelected -> pal.selectedBg
+                entry.pinned -> pal.selectedBg
+                entry.type == ClipEntryType.IMAGE -> pal.selectedBg
+                else -> pal.cardBg
             }
-            if (bmp != null) {
-                scRow.addView(ImageView(ctx).apply {
-                    setImageBitmap(bmp)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    layoutParams = LinearLayout.LayoutParams((42 * density).toInt(), (42 * density).toInt()).apply {
-                        marginEnd = (8 * density).toInt()
-                    }
-                })
+            val rowBorder = when {
+                isSelected || entry.pinned -> theme.accentInt
+                entry.type == ClipEntryType.IMAGE -> theme.accentInt
+                else -> pal.border
             }
-            val col = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            col.addView(TextView(ctx).apply {
-                text = "Recent Screenshot"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(pal.textPrimary)
-            })
-            col.addView(TextView(ctx).apply {
-                text = "Tap to upload / attach"; textSize = 10f; setTextColor(theme.accentInt)
-            })
-            scRow.addView(col)
-            scRow.addView(TextView(ctx).apply {
-                text = "✕"
-                textSize = 13f
-                setTextColor(AndroidColor.parseColor("#E53935"))
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(pal.tileBg)
-                }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { cb.onDismissScreenshot() }
-                layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt())
-            })
-            listCol.addView(scRow)
-        }
 
-        for (clipText in clips) {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = pillBg(pal.cardBg, pal.border, 8f, density)
-                setPadding((10 * density).toInt(), (7 * density).toInt(), (6 * density).toInt(), (7 * density).toInt())
+                background = pillBg(rowBg, rowBorder, 9f, density)
+                setPadding((8 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = (4 * density).toInt()
                 }
                 isClickable = true
                 isFocusable = true
-                setOnClickListener { cb.onInsertText(clipText) }
+                setOnClickListener {
+                    if (inSelectMode) {
+                        cb.onToggleClipSelection(entry.id)
+                    } else if (entry.type == ClipEntryType.IMAGE) {
+                        cb.onUploadScreenshot(entry.imageUri)
+                    } else {
+                        cb.onInsertText(entry.text)
+                    }
+                }
+                setOnLongClickListener {
+                    if (!inSelectMode) {
+                        cb.onToggleClipboardSelectionMode()
+                    }
+                    cb.onToggleClipSelection(entry.id)
+                    true
+                }
             }
-            row.addView(TextView(ctx).apply {
-                text = clipText.replace("\n", " ")
-                maxLines = 2
-                textSize = 12.5f
-                setTextColor(pal.textPrimary)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = (6 * density).toInt()
+
+            if (inSelectMode) {
+                row.addView(TextView(ctx).apply {
+                    text = if (isSelected) "✓" else ""
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(selectedFg(theme.accentInt))
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(if (isSelected) theme.accentInt else pal.tileBg)
+                        setStroke(1, if (isSelected) theme.accentInt else pal.border)
+                    }
+                    layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt()).apply {
+                        marginEnd = (7 * density).toInt()
+                    }
+                })
+            }
+
+            if (entry.type == ClipEntryType.IMAGE) {
+                val bmp = ScreenshotClipboardHelper.loadThumbnail(ctx, entry.imageUri, 120)
+                if (bmp != null) {
+                    row.addView(ImageView(ctx).apply {
+                        setImageBitmap(bmp)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        layoutParams = LinearLayout.LayoutParams((40 * density).toInt(), (40 * density).toInt()).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
+                    })
+                } else {
+                    row.addView(ImageView(ctx).apply {
+                        setImageResource(R.drawable.ic_clipboard_clean)
+                        setColorFilter(theme.accentInt)
+                        layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
+                    })
                 }
-            })
-            row.addView(TextView(ctx).apply {
-                text = "✕"
-                textSize = 12.5f
-                setTextColor(AndroidColor.parseColor("#E53935"))
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(pal.tileBg)
+                val col = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = (4 * density).toInt()
+                    }
                 }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { cb.onDeleteClipItem(clipText) }
-                layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt())
-            })
+                col.addView(TextView(ctx).apply {
+                    text = if (entry.pinned) "Pinned ${entry.label}" else entry.label.ifBlank { "Screenshot" }
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(pal.textPrimary)
+                    maxLines = 1
+                })
+                col.addView(TextView(ctx).apply {
+                    text = "Tap to upload / attach"
+                    textSize = 10f
+                    setTextColor(theme.accentInt)
+                    maxLines = 1
+                })
+                row.addView(col)
+            } else {
+                row.addView(TextView(ctx).apply {
+                    text = entry.text.replace("\n", " ")
+                    maxLines = 2
+                    textSize = 12f
+                    setTextColor(pal.textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = (5 * density).toInt()
+                    }
+                })
+            }
+
+            if (!inSelectMode) {
+                val pinBtn = FrameLayout(ctx).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(if (entry.pinned) pal.selectedBg else pal.tileBg)
+                        if (entry.pinned) setStroke(1, theme.accentInt)
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = if (entry.pinned) "Unpin" else "Pin"
+                    setOnClickListener { cb.onTogglePinClip(entry.id) }
+                    layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (28 * density).toInt()).apply {
+                        marginEnd = (4 * density).toInt()
+                    }
+                }
+                pinBtn.addView(ImageView(ctx).apply {
+                    setImageResource(R.drawable.ic_pin_clean)
+                    setColorFilter(if (entry.pinned) theme.accentInt else pal.textSecondary)
+                    layoutParams = FrameLayout.LayoutParams((14 * density).toInt(), (14 * density).toInt(), Gravity.CENTER)
+                })
+                row.addView(pinBtn)
+
+                row.addView(TextView(ctx).apply {
+                    text = "✕"
+                    textSize = 12f
+                    setTextColor(AndroidColor.parseColor("#E53935"))
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(pal.tileBg)
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "Delete"
+                    setOnClickListener { cb.onDeleteClipEntry(entry.id) }
+                    layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (28 * density).toInt())
+                })
+            }
             listCol.addView(row)
         }
         scroll.addView(listCol)
@@ -729,7 +869,9 @@ internal object ImePanelBuilders {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         act2.addView(actionBtn("Paste") {
-            cb.getClipboardHistory().firstOrNull()?.let { cb.onInsertText(it) }
+            cb.getClipEntries().firstOrNull { it.type == ClipEntryType.TEXT && it.text.isNotBlank() }?.let {
+                cb.onInsertText(it.text)
+            }
         })
         act2.addView(actionBtn("⌫ Del") { cb.onBackspace() })
         actionsCol.addView(act2)
@@ -761,7 +903,7 @@ internal object ImePanelBuilders {
                 text = c.shortLabel
                 textSize = 11f
                 typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (selected) AndroidColor.WHITE else pal.textPrimary)
+                setTextColor(if (selected) selectedFg(theme.accentInt) else pal.textPrimary)
                 gravity = Gravity.CENTER
                 background = pillBg(
                     if (selected) theme.accentInt else pal.cardBg,
@@ -821,7 +963,7 @@ internal object ImePanelBuilders {
                 text = if (checked) "ON" else "OFF"
                 textSize = 10f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (checked) AndroidColor.WHITE else pal.textSecondary)
+                setTextColor(if (checked) selectedFg(theme.accentInt) else pal.textSecondary)
                 gravity = Gravity.CENTER
                 background = pillBg(
                     if (checked) theme.accentInt else pal.tileBg,
@@ -887,7 +1029,7 @@ internal object ImePanelBuilders {
             }
 
             SettingsCategory.TYPING -> {
-                addToggle("Red Spell-Check Wave", "Show red wavy underline beneath every word", KeyboardPrefs.isSpellCheckWaveEnabled(ctx), "spell_wave")
+                addToggle("Red Spell-Check Wave", "Underline misspelled words only", KeyboardPrefs.isSpellCheckWaveEnabled(ctx), "spell_wave")
                 addToggle("Glide Typing (Swipe)", "Accurate start-to-end swipe decoding", KeyboardPrefs.isGlideTypingEnabled(ctx), "glide")
                 addToggle("Auto-Suggestions Bar", "Scrollable smart & learned suggestions", KeyboardPrefs.isAutoSuggestionsEnabled(ctx), "suggestions")
                 addToggle("Auto-Convert on Space", "Convert Hinglish word on Space", KeyboardPrefs.isAutoConvert(ctx), "autoconvert")
@@ -916,7 +1058,7 @@ internal object ImePanelBuilders {
                         text = "${ap.label} Mode"
                         textSize = 11f
                         typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(if (sel) AndroidColor.WHITE else pal.textPrimary)
+                        setTextColor(if (sel) selectedFg(theme.accentInt) else pal.textPrimary)
                         gravity = Gravity.CENTER
                         background = pillBg(
                             if (sel) theme.accentInt else pal.cardBg,
@@ -959,7 +1101,7 @@ internal object ImePanelBuilders {
                     glowInner.addView(TextView(ctx).apply {
                         text = gm.label
                         textSize = 11f
-                        setTextColor(if (sel && gm == BorderGlowMode.DEEP_YELLOW) AndroidColor.BLACK else if (sel) AndroidColor.WHITE else pal.textPrimary)
+                        setTextColor(if (sel) selectedFg(cInt) else pal.textPrimary)
                         gravity = Gravity.CENTER
                         setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
                         background = pillBg(if (sel) cInt else pal.cardBg, if (sel) cInt else pal.border, 8f, density)
@@ -1015,7 +1157,7 @@ internal object ImePanelBuilders {
                     thInner.addView(TextView(ctx).apply {
                         text = th.name
                         textSize = 11f
-                        setTextColor(if (sel && th.accentInt == AndroidColor.parseColor("#FFD000")) AndroidColor.BLACK else if (sel) AndroidColor.WHITE else pal.textPrimary)
+                        setTextColor(if (sel) selectedFg(th.accentInt) else pal.textPrimary)
                         gravity = Gravity.CENTER
                         setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
                         background = pillBg(if (sel) th.accentInt else pal.cardBg, if (sel) th.accentInt else pal.border, 8f, density)
@@ -1060,7 +1202,7 @@ internal object ImePanelBuilders {
                         text = sz.label
                         textSize = 11f
                         typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(if (sel) AndroidColor.WHITE else pal.textPrimary)
+                        setTextColor(if (sel) selectedFg(theme.accentInt) else pal.textPrimary)
                         gravity = Gravity.CENTER
                         background = pillBg(
                             if (sel) theme.accentInt else pal.cardBg,
@@ -1099,7 +1241,7 @@ internal object ImePanelBuilders {
                         text = oh.label
                         textSize = 11f
                         typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(if (sel) AndroidColor.WHITE else pal.textPrimary)
+                        setTextColor(if (sel) selectedFg(theme.accentInt) else pal.textPrimary)
                         gravity = Gravity.CENTER
                         background = pillBg(
                             if (sel) theme.accentInt else pal.cardBg,
