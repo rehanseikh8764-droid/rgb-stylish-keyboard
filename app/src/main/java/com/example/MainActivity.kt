@@ -248,7 +248,9 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
             clauseWords = clauseRawWords,
             typingMode = typingMode,
             autoSuggestionsEnabled = autoSuggestionsEnabled,
-            previousCommittedWord = previousCommittedWord
+            previousCommittedWord = previousCommittedWord,
+            learnedWords = KeyboardPrefs.getLearnedWordsRanked(context),
+            learnedBigrams = KeyboardPrefs.getLearnedBigrams(context)
         )
     }
 
@@ -341,13 +343,17 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { isListeningVoice = false }
+                override fun onEndOfSpeech() {
+                    isListeningVoice = false
+                    voiceStatusText = null
+                }
                 override fun onError(error: Int) {
                     isListeningVoice = false
-                    voiceStatusText = "Tap Mic again (code $error)"
+                    voiceStatusText = null
                 }
                 override fun onResults(results: Bundle?) {
                     isListeningVoice = false
+                    voiceStatusText = null
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
                     if (!spoken.isNullOrEmpty()) {
                         val output = when (typingMode) {
@@ -356,7 +362,12 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             TypingMode.HINGLISH_TO_ENGLISH -> HinglishTranslator.translateHinglishToEnglish(spoken).primaryTranslation
                         }
                         insertAtCursor("$output ")
-                        previousCommittedWord = spoken.substringAfterLast(' ')
+                        for (tok in spoken.split(" ")) {
+                            if (tok.length >= 2) {
+                                KeyboardPrefs.recordLearnedWord(context, tok, previousCommittedWord)
+                                previousCommittedWord = tok
+                            }
+                        }
                         currentWordRaw = ""
                         clauseRawWords.clear()
                         lastCommittedClauseEnglish = ""
@@ -377,7 +388,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
             recognizer.startListening(intent)
         } catch (_: Exception) {
             isListeningVoice = false
-            voiceStatusText = "Mic unavailable"
+            voiceStatusText = null
         }
     }
 
@@ -720,8 +731,8 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             }
 
                             AppSettingSwitchRow(
-                                title = "3-Slot Auto-Suggestions",
-                                subtitle = "Live Hinglish/English predictions on top bar",
+                                title = "Auto-Suggestions Bar",
+                                subtitle = "Scrollable predictions & learned words on top bar",
                                 checked = autoSuggestionsEnabled,
                                 accentColor = activeTheme.accentColor
                             ) {
@@ -1318,6 +1329,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                         if (isListeningVoice) {
                             activeRecognizer?.stopListening()
                             isListeningVoice = false
+                            voiceStatusText = null
                         } else {
                             startSpeechRecognition()
                         }
@@ -1335,6 +1347,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                         val formatted = if (typingMode == TypingMode.ENGLISH) UnicodeFontUtil.convert(cand, currentFontStyle) else cand
                         val next = "$formatted "
                         replaceBeforeCursor(lastCommittedGlideWord, next)
+                        KeyboardPrefs.recordLearnedWord(context, cand, previousCommittedWord)
                         lastCommittedGlideWord = next
                         previousCommittedWord = cand
                         refreshSuggestions("")
@@ -1343,16 +1356,20 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             TypingMode.ENGLISH -> {
                                 val styledPrefix = UnicodeFontUtil.convert(currentWordRaw, currentFontStyle)
                                 replaceBeforeCursor(styledPrefix, UnicodeFontUtil.convert(cand, currentFontStyle) + " ")
+                                KeyboardPrefs.recordLearnedWord(context, cand, previousCommittedWord)
                                 previousCommittedWord = cand
                             }
                             TypingMode.HINGLISH_TO_HINDI -> {
                                 replaceBeforeCursor(currentWordRaw, "$cand ")
-                                previousCommittedWord = currentWordRaw
+                                KeyboardPrefs.recordLearnedWord(context, cand, previousCommittedWord)
+                                if (currentWordRaw.length >= 2) KeyboardPrefs.recordLearnedWord(context, currentWordRaw, previousCommittedWord)
+                                previousCommittedWord = currentWordRaw.ifEmpty { cand }
                             }
                             TypingMode.HINGLISH_TO_ENGLISH -> {
                                 replaceBeforeCursor(currentWordRaw, "")
                                 val nextCommitted = "$cand "
                                 replaceBeforeCursor(lastCommittedClauseEnglish, nextCommitted)
+                                KeyboardPrefs.recordLearnedWord(context, cand, previousCommittedWord)
                                 lastCommittedClauseEnglish = nextCommitted
                                 previousCommittedWord = cand
                             }
@@ -1388,6 +1405,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                     val formatted = if (typingMode == TypingMode.ENGLISH) UnicodeFontUtil.convert(best, currentFontStyle) else best
                     val committed = "$formatted "
                     insertAtCursor(committed)
+                    KeyboardPrefs.recordLearnedWord(context, best, previousCommittedWord)
                     lastCommittedGlideWord = committed
                     previousCommittedWord = best
                     suggestions = candidates
@@ -1397,7 +1415,10 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                     val word = currentWordRaw
                     if (word.isEmpty() || !autoConvertOnSpace || typingMode == TypingMode.ENGLISH) {
                         insertAtCursor(" ")
-                        if (word.isNotEmpty()) previousCommittedWord = word
+                        if (word.isNotEmpty()) {
+                            KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
+                            previousCommittedWord = word
+                        }
                         currentWordRaw = ""
                         refreshSuggestions("")
                     } else {
@@ -1405,6 +1426,8 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             TypingMode.HINGLISH_TO_HINDI -> {
                                 val hindi = HinglishTranslator.transliterateToHindi(word).primary
                                 replaceBeforeCursor(word, "$hindi ")
+                                KeyboardPrefs.recordLearnedWord(context, hindi, previousCommittedWord)
+                                KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                             }
                             TypingMode.HINGLISH_TO_ENGLISH -> {
                                 replaceBeforeCursor(word, "")
@@ -1412,6 +1435,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                 val eng = HinglishTranslator.translateHinglishToEnglish(clauseRawWords.joinToString(" ")).primaryTranslation
                                 val committed = "$eng "
                                 replaceBeforeCursor(lastCommittedClauseEnglish, committed)
+                                KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                                 lastCommittedClauseEnglish = committed
                             }
                             TypingMode.ENGLISH -> Unit
@@ -1434,17 +1458,24 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                     if (word.isNotEmpty() && autoConvertOnSpace && typingMode != TypingMode.ENGLISH) {
                         when (typingMode) {
                             TypingMode.HINGLISH_TO_HINDI -> {
-                                replaceBeforeCursor(word, HinglishTranslator.transliterateToHindi(word).primary + punct)
+                                val hindi = HinglishTranslator.transliterateToHindi(word).primary
+                                replaceBeforeCursor(word, hindi + punct)
+                                KeyboardPrefs.recordLearnedWord(context, hindi, previousCommittedWord)
+                                KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                             }
                             TypingMode.HINGLISH_TO_ENGLISH -> {
                                 replaceBeforeCursor(word, "")
                                 clauseRawWords.add(word)
                                 val eng = HinglishTranslator.translateHinglishToEnglish(clauseRawWords.joinToString(" ")).primaryTranslation
                                 replaceBeforeCursor(lastCommittedClauseEnglish, eng + punct)
+                                KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                             }
                             TypingMode.ENGLISH -> Unit
                         }
                     } else {
+                        if (word.isNotEmpty()) {
+                            KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
+                        }
                         insertAtCursor(punct)
                     }
                     currentWordRaw = ""
@@ -1478,16 +1509,22 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                     if (word.isNotEmpty() && autoConvertOnSpace && typingMode != TypingMode.ENGLISH) {
                         when (typingMode) {
                             TypingMode.HINGLISH_TO_HINDI -> {
-                                replaceBeforeCursor(word, HinglishTranslator.transliterateToHindi(word).primary)
+                                val hindi = HinglishTranslator.transliterateToHindi(word).primary
+                                replaceBeforeCursor(word, hindi)
+                                KeyboardPrefs.recordLearnedWord(context, hindi, previousCommittedWord)
+                                KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                             }
                             TypingMode.HINGLISH_TO_ENGLISH -> {
                                 replaceBeforeCursor(word, "")
                                 clauseRawWords.add(word)
                                 val eng = HinglishTranslator.translateHinglishToEnglish(clauseRawWords.joinToString(" ")).primaryTranslation
                                 replaceBeforeCursor(lastCommittedClauseEnglish, eng)
+                                KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                             }
                             TypingMode.ENGLISH -> Unit
                         }
+                    } else if (word.isNotEmpty()) {
+                        KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                     }
                     insertAtCursor("\n")
                     currentWordRaw = ""

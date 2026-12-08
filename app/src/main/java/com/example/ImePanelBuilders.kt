@@ -889,7 +889,7 @@ internal object ImePanelBuilders {
             SettingsCategory.TYPING -> {
                 addToggle("Red Spell-Check Wave", "Show red wavy underline beneath every word", KeyboardPrefs.isSpellCheckWaveEnabled(ctx), "spell_wave")
                 addToggle("Glide Typing (Swipe)", "Accurate start-to-end swipe decoding", KeyboardPrefs.isGlideTypingEnabled(ctx), "glide")
-                addToggle("Auto-Suggestions Bar", "3 smart suggestions while typing", KeyboardPrefs.isAutoSuggestionsEnabled(ctx), "suggestions")
+                addToggle("Auto-Suggestions Bar", "Scrollable smart & learned suggestions", KeyboardPrefs.isAutoSuggestionsEnabled(ctx), "suggestions")
                 addToggle("Auto-Convert on Space", "Convert Hinglish word on Space", KeyboardPrefs.isAutoConvert(ctx), "autoconvert")
                 addToggle("Key Press Popup", "Floating key badge on tap", KeyboardPrefs.isPopupEnabled(ctx), "popup")
             }

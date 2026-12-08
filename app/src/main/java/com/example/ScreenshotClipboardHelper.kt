@@ -86,42 +86,59 @@ object ScreenshotClipboardHelper {
             if (clip.itemCount <= 0) return list
 
             val desc = clip.description
-            val item = clip.getItemAt(0)
-            val uri = item.uri
-
             val hasImageDescMime = desc != null && (0 until desc.mimeTypeCount).any { idx ->
                 desc.getMimeType(idx).startsWith("image/", ignoreCase = true)
             }
-            val resolverMime = uri?.let {
-                try {
-                    context.contentResolver.getType(it)
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            val isImageUri = uri != null && (
-                hasImageDescMime ||
-                    resolverMime?.startsWith("image/", ignoreCase = true) == true
-                )
 
-            if (isImageUri && uri != null) {
-                val uriStr = uri.toString()
-                val prevSeen = KeyboardPrefs.prefs(context).getString(PREF_LAST_IMAGE_CLIP_URI, null)
-                if (uriStr != prevSeen) {
-                    val cached = cachePickedImageAsScreenshot(context, uri, "Screenshot")
-                    if (cached != null) {
-                        KeyboardPrefs.prefs(context).edit().putString(PREF_LAST_IMAGE_CLIP_URI, uriStr).apply()
+            for (i in 0 until clip.itemCount) {
+                val item = clip.getItemAt(i)
+                val uri = item.uri ?: item.text?.toString()?.trim()?.takeIf {
+                    it.startsWith("content://") && it.contains("image", ignoreCase = true)
+                }?.let { Uri.parse(it) }
+
+                if (uri != null) {
+                    val resolverMime = try {
+                        context.contentResolver.getType(uri)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val looksLikeImage = hasImageDescMime ||
+                        resolverMime?.startsWith("image/", ignoreCase = true) == true ||
+                        isDecodableImageUri(context, uri)
+
+                    if (looksLikeImage) {
+                        val uriStr = uri.toString()
+                        val prevSeen = KeyboardPrefs.prefs(context).getString(PREF_LAST_IMAGE_CLIP_URI, null)
+                        if (uriStr != prevSeen) {
+                            val cached = cachePickedImageAsScreenshot(context, uri, "Screenshot")
+                            if (cached != null) {
+                                KeyboardPrefs.prefs(context).edit().putString(PREF_LAST_IMAGE_CLIP_URI, uriStr).apply()
+                            }
+                        }
+                        return list
                     }
                 }
-            } else {
-                val txt = item.coerceToText(context)?.toString()?.trim()
-                if (!txt.isNullOrEmpty()) {
-                    return addClipItem(context, txt)
-                }
+            }
+
+            val firstText = clip.getItemAt(0).coerceToText(context)?.toString()?.trim()
+            if (!firstText.isNullOrEmpty()) {
+                return addClipItem(context, firstText)
             }
         } catch (_: Exception) {
         }
         return list
+    }
+
+    private fun isDecodableImageUri(context: Context, uri: Uri): Boolean {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            }
+            opts.outWidth > 0 && opts.outHeight > 0
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun cachePickedImageAsScreenshot(

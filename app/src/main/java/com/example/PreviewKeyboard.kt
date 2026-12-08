@@ -12,7 +12,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -266,17 +268,13 @@ fun InteractiveRgbKeyboardPreview(
         return null
     }
 
-    val effectiveTotalHeightDp = remember(keyboardSize, numberRowEnabled, panelMode, isSymbolsMode) {
-        if (panelMode == PreviewPanelMode.KEYBOARD) {
-            val rowH = keyboardSize.keyRowHeightDp
-            val numRowH = if (isSymbolsMode) rowH else (rowH * 0.90f).roundToInt()
-            if (numberRowEnabled || isSymbolsMode) {
-                (62 + numRowH + 4 * rowH).dp
-            } else {
-                (58 + 4 * rowH).dp
-            }
+    val effectiveTotalHeightDp = remember(keyboardSize, numberRowEnabled, isSymbolsMode) {
+        val rowH = keyboardSize.keyRowHeightDp
+        val numRowH = if (isSymbolsMode) rowH else (rowH * 0.90f).roundToInt()
+        if (numberRowEnabled || isSymbolsMode) {
+            (62 + numRowH + 4 * rowH).dp
         } else {
-            keyboardSize.previewHeightDp.dp
+            (58 + 4 * rowH).dp
         }
     }
 
@@ -318,23 +316,7 @@ fun InteractiveRgbKeyboardPreview(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (!voiceStatusText.isNullOrEmpty() && !isListeningVoice) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clickable { onMicClick() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = voiceStatusText,
-                                    fontSize = 11.5.sp,
-                                    color = activeTheme.accentColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else if (recentScreenshotUri != null) {
+                        if (recentScreenshotUri != null) {
                             // Immediately replaces ALL top bar items (icons, suggestions, mic, 3-dots) cleanly while screenshot is active
                             Row(
                                 modifier = Modifier
@@ -405,11 +387,11 @@ fun InteractiveRgbKeyboardPreview(
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(32.dp),
+                                    .height(32.dp)
+                                    .horizontalScroll(rememberScrollState()),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                for (idx in 0 until 3) {
-                                    val cand = suggestions.getOrNull(idx)
+                                suggestions.forEachIndexed { idx, cand ->
                                     if (idx > 0) {
                                         Box(
                                             modifier = Modifier
@@ -420,22 +402,18 @@ fun InteractiveRgbKeyboardPreview(
                                     }
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .widthIn(min = 72.dp)
                                             .fillMaxHeight()
-                                            .then(
-                                                if (cand != null) Modifier.clickable { onPickSuggestion(cand) }
-                                                else Modifier
-                                            )
-                                            .padding(horizontal = 4.dp),
+                                            .clickable { onPickSuggestion(cand) }
+                                            .padding(horizontal = 12.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = cand ?: "",
+                                            text = cand,
                                             fontSize = 13.5.sp,
                                             fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Normal,
                                             color = if (idx == 0) activeTheme.accentColor else keyTextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -481,7 +459,7 @@ fun InteractiveRgbKeyboardPreview(
                             }
                         }
 
-                        if (recentScreenshotUri == null || (!voiceStatusText.isNullOrEmpty() && !isListeningVoice)) {
+                        if (recentScreenshotUri == null) {
                             // Sleek Non-Emoji Vector Microphone Button (NO RGB Glow, NO Tap Wave)
                             Box(
                                 modifier = Modifier

@@ -21,9 +21,9 @@ enum class BorderGlowMode(val label: String, val previewHex: Long) {
 }
 
 enum class KeyboardSize(val label: String, val keyRowHeightDp: Int, val previewHeightDp: Int) {
-    COMPACT("Compact", 48, 326),
-    STANDARD("Standard", 54, 360),
-    TALL("Tall", 61, 400)
+    COMPACT("Compact", 48, 302),
+    STANDARD("Standard", 54, 332),
+    TALL("Tall", 61, 366)
 }
 
 enum class KeyboardAppearance(val label: String) {
@@ -208,6 +208,13 @@ object KeyboardPrefs {
     const val KEY_RGB_ENABLED = "rgb_enabled"
     const val KEY_APPEARANCE = "keyboard_appearance"
     const val KEY_SPELL_CHECK_WAVE = "spell_check_wave_enabled"
+    const val KEY_LEARNED_WORDS = "user_learned_words_v1"
+    const val KEY_LEARNED_BIGRAMS = "user_learned_bigrams_v1"
+
+    @Volatile
+    private var cachedLearnedWords: MutableMap<String, Int>? = null
+    @Volatile
+    private var cachedBigrams: MutableMap<String, MutableList<String>>? = null
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -388,6 +395,125 @@ object KeyboardPrefs {
 
     fun setSpellCheckWaveEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_SPELL_CHECK_WAVE, enabled).apply()
+    }
+
+    @Synchronized
+    fun getLearnedWordCounts(context: Context): Map<String, Int> {
+        cachedLearnedWords?.let { return it }
+        val map = LinkedHashMap<String, Int>()
+        try {
+            val raw = prefs(context).getString(KEY_LEARNED_WORDS, "") ?: ""
+            if (raw.isNotBlank()) {
+                val arr = org.json.JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val w = obj.optString("w").trim()
+                    val c = obj.optInt("c", 1).coerceAtLeast(1)
+                    if (w.length >= 2) {
+                        map[w] = c
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        cachedLearnedWords = map
+        return map
+    }
+
+    @Synchronized
+    fun getLearnedWordsRanked(context: Context): List<String> {
+        val map = getLearnedWordCounts(context)
+        return map.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+    }
+
+    @Synchronized
+    fun getLearnedBigrams(context: Context): Map<String, List<String>> {
+        cachedBigrams?.let { return it }
+        val map = LinkedHashMap<String, MutableList<String>>()
+        try {
+            val raw = prefs(context).getString(KEY_LEARNED_BIGRAMS, "") ?: ""
+            if (raw.isNotBlank()) {
+                val obj = org.json.JSONObject(raw)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val arr = obj.optJSONArray(k) ?: continue
+                    val list = mutableListOf<String>()
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i).trim()
+                        if (item.isNotEmpty()) list.add(item)
+                    }
+                    if (list.isNotEmpty()) map[k] = list
+                }
+            }
+        } catch (_: Exception) {
+        }
+        cachedBigrams = map
+        return map
+    }
+
+    @Synchronized
+    fun recordLearnedWord(context: Context, rawWord: String, previousWord: String = "") {
+        val clean = rawWord.trim().trim('.', ',', '!', '?', ':', ';', '"', '\'', '(', ')')
+        if (clean.length < 2 || !clean.any { it.isLetter() }) return
+
+        val currentMap = LinkedHashMap(getLearnedWordCounts(context))
+        val existingKey = currentMap.keys.firstOrNull { it.equals(clean, ignoreCase = false) }
+            ?: currentMap.keys.firstOrNull { it.equals(clean, ignoreCase = true) }
+
+        if (existingKey != null) {
+            val count = (currentMap.remove(existingKey) ?: 1) + 1
+            // Put updated word at the front for recency, keep user's latest casing if mixed/proper
+            val reordered = LinkedHashMap<String, Int>()
+            reordered[clean] = count
+            reordered.putAll(currentMap)
+            cachedLearnedWords = reordered
+        } else {
+            val reordered = LinkedHashMap<String, Int>()
+            reordered[clean] = 1
+            reordered.putAll(currentMap)
+            if (reordered.size > 600) {
+                val toDrop = reordered.entries.sortedBy { it.value }.take(reordered.size - 600).map { it.key }
+                for (d in toDrop) reordered.remove(d)
+            }
+            cachedLearnedWords = reordered
+        }
+
+        try {
+            val arr = org.json.JSONArray()
+            for ((w, c) in cachedLearnedWords ?: emptyMap()) {
+                arr.put(org.json.JSONObject().put("w", w).put("c", c))
+            }
+            prefs(context).edit().putString(KEY_LEARNED_WORDS, arr.toString()).apply()
+        } catch (_: Exception) {
+        }
+
+        val prevClean = previousWord.trim().lowercase()
+        if (prevClean.length >= 2 && prevClean.any { it.isLetter() }) {
+            val bigrams = LinkedHashMap<String, MutableList<String>>()
+            for ((k, v) in getLearnedBigrams(context)) {
+                bigrams[k] = v.toMutableList()
+            }
+            val list = bigrams.getOrPut(prevClean) { mutableListOf() }
+            list.removeAll { it.equals(clean, ignoreCase = true) }
+            list.add(0, clean)
+            if (list.size > 8) list.subList(8, list.size).clear()
+            if (bigrams.size > 250) {
+                val firstKey = bigrams.keys.firstOrNull()
+                if (firstKey != null) bigrams.remove(firstKey)
+            }
+            cachedBigrams = bigrams
+            try {
+                val obj = org.json.JSONObject()
+                for ((k, v) in bigrams) {
+                    obj.put(k, org.json.JSONArray(v))
+                }
+                prefs(context).edit().putString(KEY_LEARNED_BIGRAMS, obj.toString()).apply()
+            } catch (_: Exception) {
+            }
+        }
     }
 }
 

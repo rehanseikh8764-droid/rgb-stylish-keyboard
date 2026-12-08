@@ -653,9 +653,9 @@ object HinglishTranslator {
         "milk", "minute", "miss", "mobile", "moment", "money", "month", "more", "morning",
         "mother", "movie", "much", "mujhe", "music", "maaf",
         "naam", "nahi", "nahin", "name", "namaste", "natural", "near", "need", "neha", "network", "never",
-        "news", "next", "nice", "night", "noor", "nothing", "notice", "number",
+        "new", "news", "next", "nice", "night", "no", "none", "noon", "noor", "normal", "not", "note", "notebook", "notepad", "notes", "nothing", "notice", "now", "number",
         "office", "offer", "offline", "okay", "online", "open", "opinion", "option", "order", "other",
-        "paani", "pani", "page", "paisa", "paise", "party", "password", "people", "perfect", "person",
+        "paani", "pani", "page", "paisa", "paise", "party", "password", "paste", "people", "perfect", "person",
         "phone", "photo", "picture", "pink", "place", "plan", "play", "please", "point", "pooja", "post",
         "power", "practice", "present", "price", "print", "private", "priya", "public", "pyar", "pyaar",
         "quality", "queen", "question", "quick", "quickly", "quite",
@@ -672,7 +672,7 @@ object HinglishTranslator {
         "sure", "sweet", "system",
         "table", "take", "talk", "teacher", "team", "tell", "text", "thank", "thanks", "that",
         "the", "theek", "their", "them", "then", "there", "these", "they", "thik", "thing", "think",
-        "this", "thought", "time", "today", "together", "tomorrow", "tonight", "topic", "total",
+        "this", "thought", "time", "title", "today", "together", "tomorrow", "tonight", "topic", "total",
         "touch", "track", "train", "translate", "translation", "travel", "true", "trust", "tum",
         "tumhara", "type", "typing",
         "under", "understand", "unit", "until", "update", "upload", "useful", "user", "usually",
@@ -682,7 +682,8 @@ object HinglishTranslator {
         "window", "with", "without", "woman", "wonderful", "word", "work", "working", "world",
         "worry", "would", "write", "wrong",
         "yaar", "yahan", "yellow", "yesterday", "your", "youtube", "you",
-        "zaroor", "zindagi", "zone", "zoya", "zyada"
+        "zaroor", "zindagi", "zone", "zoya", "zyada",
+        "file", "files", "folder", "backup", "list", "keyboard", "google", "chrome", "hindi", "english"
     ).distinct()
 
     private val phraseToEnglish: LinkedHashMap<String, String> = linkedMapOf(
@@ -856,10 +857,10 @@ object HinglishTranslator {
         "kya", "kaise", "karo", "karna", "keep", "keyboard", "know", "kuch",
         "like", "love", "life", "light", "look", "late", "letter", "language",
         "main", "make", "mast", "message", "mobile", "money", "morning", "more", "music",
-        "name", "nahi", "nice", "night", "new", "next", "number", "nothing",
+        "name", "nahi", "nice", "night", "new", "next", "no", "not", "note", "notes", "notepad", "notebook", "nothing", "notice", "now", "number",
         "ok", "okay", "online", "office", "open", "order",
         "right", "ready", "really", "reply", "red", "room",
-        "send", "sorry", "sure", "sahi", "setting", "settings", "share", "smart", "soon", "super",
+        "save", "search", "send", "sorry", "sure", "sahi", "setting", "settings", "share", "smart", "soon", "super",
         "update", "understand", "upload", "use", "useful",
         "very", "video", "voice", "visit",
         "what", "when", "where", "why", "will", "work", "world", "welcome", "whatsapp",
@@ -868,20 +869,40 @@ object HinglishTranslator {
     )
 
     /**
-     * Returns prefix & typo-tolerant auto-suggestions for any partial word.
-     * E.g. "p" -> ["please", "people", "problem"], "proff" -> ["professional", "profile", "profit"]
+     * Returns prefix & typo-tolerant auto-suggestions for any partial word,
+     * prioritizing user's saved/learned words first.
      */
-    fun suggestWordCompletions(prefix: String, limit: Int = 3): List<String> {
+    fun suggestWordCompletions(
+        prefix: String,
+        limit: Int = 12,
+        learnedWords: List<String> = emptyList()
+    ): List<String> {
         val lower = prefix.trim().lowercase()
         if (lower.isEmpty()) return emptyList()
 
+        val learnedStarts = learnedWords.filter {
+            val lw = it.lowercase()
+            lw.startsWith(lower) && lw != lower
+        }
         val priorityStarts = commonPriorityWords.filter { it.startsWith(lower) && it != lower }
-        val exactStarts = (priorityStarts + suggestionVocab.filter { it.startsWith(lower) && it != lower }).distinct()
+        val vocabStarts = suggestionVocab.filter { it.startsWith(lower) && it != lower }
+        val dictStarts = hindiDict.keys.filter { it.startsWith(lower) && it != lower }
+
+        val exactStarts = (learnedStarts + priorityStarts + vocabStarts + dictStarts)
+            .distinctBy { it.lowercase() }
         if (exactStarts.size >= limit) {
             return exactStarts.take(limit)
         }
 
         val collapsedPrefix = collapseConsecutiveChars(lower)
+        val fuzzyLearned = learnedWords.filter { word ->
+            val lw = word.lowercase()
+            val collapsedWord = collapseConsecutiveChars(lw)
+            lw != lower && (
+                collapsedWord.startsWith(collapsedPrefix) ||
+                    (lower.length >= 2 && lw.contains(lower))
+                )
+        }
         val fuzzyCollapsed = suggestionVocab.filter { word ->
             val collapsedWord = collapseConsecutiveChars(word)
             word != lower && (
@@ -890,7 +911,9 @@ object HinglishTranslator {
                 )
         }
 
-        return (exactStarts + fuzzyCollapsed).distinct().take(limit)
+        return (exactStarts + fuzzyLearned + fuzzyCollapsed)
+            .distinctBy { it.lowercase() }
+            .take(limit)
     }
 
     private fun levenshteinPrefixScore(query: String, target: String): Int {
@@ -1040,26 +1063,34 @@ object HinglishTranslator {
         return HindiCandidates(primary, candidates)
     }
 
-    private val starterEnglish = listOf("Hello", "Please", "Thank you")
-    private val starterHindi = listOf("क्या", "भाई", "हाँ")
-    private val starterHinglishToEng = listOf("How are you?", "I am fine", "Please")
+    private val starterEnglish = listOf("Hello", "Please", "Thank you", "Yes", "Okay", "Good", "Send", "Check")
+    private val starterHindi = listOf("क्या", "भाई", "हाँ", "ठीक", "अच्छा", "नमस्ते", "बहुत", "नहीं")
+    private val starterHinglishToEng = listOf("How are you?", "I am fine", "Please", "Thank you", "No problem", "Okay")
 
     private val nextWordEnglishMap: Map<String, List<String>> = mapOf(
-        "how" to listOf("are", "is", "much"),
-        "what" to listOf("is", "are", "about"),
-        "i" to listOf("am", "will", "have"),
-        "you" to listOf("are", "can", "have"),
-        "good" to listOf("morning", "night", "work"),
-        "thank" to listOf("you", "you so much", "god"),
-        "please" to listOf("send", "check", "update"),
-        "happy" to listOf("birthday", "day", "weekend"),
-        "kya" to listOf("haal", "kar", "hua"),
-        "main" to listOf("theek", "ghar", "aa"),
-        "bahut" to listOf("acha", "badiya", "mast")
+        "how" to listOf("are", "is", "much", "about", "many", "to"),
+        "what" to listOf("is", "are", "about", "happened", "time", "to"),
+        "i" to listOf("am", "will", "have", "want", "need", "can"),
+        "you" to listOf("are", "can", "have", "want", "need", "will"),
+        "good" to listOf("morning", "night", "work", "job", "luck", "day"),
+        "thank" to listOf("you", "you so much", "god", "you bhai"),
+        "please" to listOf("send", "check", "update", "save", "share", "wait"),
+        "happy" to listOf("birthday", "day", "weekend", "journey"),
+        "note" to listOf("pad", "book", "save", "this", "down", "for"),
+        "notes" to listOf("app", "save", "backup", "list", "check", "for"),
+        "send" to listOf("me", "it", "now", "fast", "photo", "video"),
+        "google" to listOf("search", "chrome", "drive", "photos", "maps"),
+        "kya" to listOf("haal", "kar", "hua", "baat", "hai", "chahiye"),
+        "main" to listOf("theek", "ghar", "aa", "ja", "kar"),
+        "bahut" to listOf("acha", "badiya", "mast", "jaldi", "zyada")
     )
 
     private fun matchTypedCase(rawTyped: String, candidate: String): String {
         if (rawTyped.isEmpty() || candidate.isEmpty()) return candidate
+        // Preserve mixed/Devanagari/custom learned words if candidate already has intentional capitals
+        if (candidate.any { it.isUpperCase() } && candidate.any { it.isLowerCase() }) {
+            return candidate
+        }
         return if (rawTyped.all { it.isUpperCase() } && rawTyped.length > 1) {
             candidate.uppercase()
         } else if (rawTyped.first().isUpperCase()) {
@@ -1070,53 +1101,77 @@ object HinglishTranslator {
     }
 
     /**
-     * Returns up to 3 distinct suggestions (Left | Center | Right slots) across all typing modes.
-     * E.g. typing "Bha" -> ["Bha", "Bhai", "Bhao"].
+     * Returns up to 12 distinct suggestions for a horizontally scrollable suggestion bar.
+     * Prioritizes user's saved words, exact prefix completions, and contextual words so the bar is never half-empty.
      */
     fun suggestionsForTyping(
         currentWordRaw: String,
         clauseWords: List<String>,
         typingMode: TypingMode,
         autoSuggestionsEnabled: Boolean,
-        previousCommittedWord: String = ""
+        previousCommittedWord: String = "",
+        learnedWords: List<String> = emptyList(),
+        learnedBigrams: Map<String, List<String>> = emptyMap(),
+        limit: Int = 12
     ): List<String> {
         val word = currentWordRaw.trim()
         if (word.isEmpty()) {
             if (!autoSuggestionsEnabled) return emptyList()
             val prevKey = previousCommittedWord.trim().lowercase()
-            val contextNext = nextWordEnglishMap[prevKey]
+            val learnedNext = learnedBigrams[prevKey].orEmpty()
+            val contextNext = nextWordEnglishMap[prevKey].orEmpty()
             return when (typingMode) {
-                TypingMode.ENGLISH -> contextNext ?: starterEnglish
+                TypingMode.ENGLISH -> (learnedNext + contextNext + starterEnglish).distinctBy { it.lowercase() }.take(limit)
                 TypingMode.HINGLISH_TO_HINDI -> {
-                    contextNext?.map { transliterateToHindi(it).primary } ?: starterHindi
+                    val mapped = (learnedNext + contextNext).map { transliterateToHindi(it).primary }
+                    (mapped + starterHindi).distinct().take(limit)
                 }
-                TypingMode.HINGLISH_TO_ENGLISH -> starterHinglishToEng
+                TypingMode.HINGLISH_TO_ENGLISH -> (learnedNext + starterHinglishToEng).distinctBy { it.lowercase() }.take(limit)
             }
         }
 
+        val lower = word.lowercase()
+
         return when (typingMode) {
             TypingMode.HINGLISH_TO_HINDI -> {
+                val learnedMatches = learnedWords.filter {
+                    val lw = it.lowercase()
+                    lw.startsWith(lower) || (lower.length >= 2 && lw.contains(lower))
+                }
                 val base = transliterateToHindi(word, includeCompletions = autoSuggestionsEnabled).alternatives
-                val extra = if (autoSuggestionsEnabled && base.size < 3) {
-                    suggestWordCompletions(word, 4).map { transliterateToHindi(it).primary }
+                val extra = if (autoSuggestionsEnabled) {
+                    suggestWordCompletions(word, limit, learnedWords).map { comp ->
+                        if (comp.any { ch -> ch in '\u0900'..'\u097F' }) comp else transliterateToHindi(comp).primary
+                    }
                 } else emptyList()
-                (base + extra).distinct().take(3)
+                (learnedMatches + base + extra + starterHindi).distinct().take(limit)
             }
             TypingMode.HINGLISH_TO_ENGLISH -> {
                 val combined = (clauseWords + word).filter { it.isNotBlank() }.joinToString(" ")
                 val phraseRes = translateHinglishToEnglish(combined).suggestions
-                val prefixSugg = if (autoSuggestionsEnabled) suggestWordCompletions(word, 3).map { matchTypedCase(word, it) } else emptyList()
-                (phraseRes + prefixSugg).distinct().take(3)
+                val prefixSugg = if (autoSuggestionsEnabled) {
+                    suggestWordCompletions(word, limit, learnedWords).map { matchTypedCase(word, it) }
+                } else emptyList()
+                (phraseRes + prefixSugg + starterHinglishToEng).distinctBy { it.lowercase() }.take(limit)
             }
             TypingMode.ENGLISH -> {
                 if (!autoSuggestionsEnabled) emptyList()
                 else {
-                    val comps = suggestWordCompletions(word, 3).map { matchTypedCase(word, it) }
-                    if (word.length >= 2) {
-                        (listOf(word) + comps).distinct().take(3)
+                    val comps = suggestWordCompletions(word, limit, learnedWords).map { matchTypedCase(word, it) }
+                    val relatedNext = (learnedBigrams[lower].orEmpty() + nextWordEnglishMap[lower].orEmpty())
+                        .map { matchTypedCase(word, it) }
+                    val isKnownComplete = learnedWords.any { it.equals(word, ignoreCase = true) } ||
+                        suggestionVocab.any { it.equals(lower, ignoreCase = true) }
+                    val combined = if (isKnownComplete && comps.size <= 3) {
+                        // Complete word typed (e.g. "NOTES"): show matching completions + follow-up words + typed word
+                        comps + listOf(word) + relatedNext + starterEnglish.map { matchTypedCase(word, it) }
+                    } else if (word.length == 1) {
+                        comps + listOf(word) + starterEnglish
                     } else {
-                        (comps + word).distinct().take(3)
+                        // Partial word (e.g. "NO", "NOT", "GH"): prioritize completions & learned matches right upfront!
+                        comps + listOf(word) + relatedNext + learnedWords.take(4)
                     }
+                    combined.distinctBy { it.lowercase() }.take(limit)
                 }
             }
         }
