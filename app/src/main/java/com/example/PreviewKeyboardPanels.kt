@@ -540,6 +540,8 @@ internal fun CleanClipboardPanel(
     selectedIds: Set<String>,
     isWhiteMode: Boolean,
     accentColor: Color,
+    hasAutoScreenshotAccess: Boolean = true,
+    onRequestAutoScreenshotAccess: () -> Unit = {},
     onToggleSelectionMode: () -> Unit,
     onToggleSelectEntry: (String) -> Unit,
     onSelectAllEntries: () -> Unit,
@@ -569,8 +571,27 @@ internal fun CleanClipboardPanel(
             Text(
                 text = "Copied text & screenshots appear here",
                 fontSize = 11.sp,
-                color = pal.textSecondary.copy(alpha = 0.65f)
+                color = pal.textSecondary.copy(alpha = 0.7f)
             )
+            if (!hasAutoScreenshotAccess) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(pal.cardBg)
+                        .border(0.9.dp, accentColor, RoundedCornerShape(10.dp))
+                        .clickable { onRequestAutoScreenshotAccess() }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Enable Auto-Screenshot Capture",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
+                }
+            }
         }
         return
     }
@@ -600,8 +621,24 @@ internal fun CleanClipboardPanel(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = pal.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 4.dp)
                 )
+                if (!hasAutoScreenshotAccess) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(pal.cardBg)
+                            .border(0.8.dp, accentColor, RoundedCornerShape(7.dp))
+                            .clickable { onRequestAutoScreenshotAccess() }
+                            .padding(horizontal = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("+ Auto Shot", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
@@ -617,6 +654,7 @@ internal fun CleanClipboardPanel(
             } else {
                 val selCount = selectedIds.size
                 val allSelected = selCount == clipEntries.size && clipEntries.isNotEmpty()
+                val allSelectedPinned = selCount > 0 && clipEntries.filter { it.id in selectedIds }.all { it.pinned }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -631,7 +669,7 @@ internal fun CleanClipboardPanel(
                 }
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.05f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(7.dp))
                         .background(pal.cardBg)
@@ -639,7 +677,16 @@ internal fun CleanClipboardPanel(
                         .clickable { onPinSelectedEntries() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(if (selCount > 0) "Pin ($selCount)" else "Pin", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                    Text(
+                        when {
+                            selCount > 0 && allSelectedPinned -> "Unpin ($selCount)"
+                            selCount > 0 -> "Pin ($selCount)"
+                            else -> "Pin"
+                        },
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
                 }
                 Box(
                     modifier = Modifier
@@ -677,145 +724,160 @@ internal fun CleanClipboardPanel(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            for (entry in clipEntries) {
-                val isSelected = isSelectionMode && (entry.id in selectedIds)
-                val rowBg = when {
-                    isSelected -> pal.selectedBg
-                    entry.pinned -> pal.selectedBg
-                    entry.type == ClipEntryType.IMAGE -> pal.selectedBg
-                    else -> pal.cardBg
-                }
-                val rowBorder = when {
-                    isSelected || entry.pinned || entry.type == ClipEntryType.IMAGE -> accentColor
-                    else -> pal.border
-                }
-
+            for (pair in clipEntries.chunked(2)) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(rowBg)
-                        .border(if (isSelected || entry.pinned) 1.dp else 0.75.dp, rowBorder, RoundedCornerShape(9.dp))
-                        .combinedClickable(
-                            onClick = {
-                                if (isSelectionMode) {
-                                    onToggleSelectEntry(entry.id)
-                                } else if (entry.type == ClipEntryType.IMAGE) {
-                                    onUploadScreenshot(entry.imageUri)
-                                } else {
-                                    onPasteText(entry.text)
-                                }
-                            },
-                            onLongClick = {
-                                if (!isSelectionMode) onToggleSelectionMode()
-                                onToggleSelectEntry(entry.id)
-                            }
-                        )
-                        .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (isSelectionMode) {
+                    for (entry in pair) {
+                        val isSelected = isSelectionMode && (entry.id in selectedIds)
+                        val boxBg = when {
+                            isSelected -> pal.selectedBg
+                            entry.pinned -> pal.selectedBg
+                            else -> pal.cardBg
+                        }
+                        val boxBorder = when {
+                            isSelected || entry.pinned -> accentColor
+                            else -> pal.border
+                        }
+
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(if (isSelected) accentColor else pal.tileBg)
-                                .border(1.dp, if (isSelected) accentColor else pal.border, CircleShape),
-                            contentAlignment = Alignment.Center
+                                .weight(1f)
+                                .height(68.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(boxBg)
+                                .border(if (isSelected || entry.pinned) 1.dp else 0.75.dp, boxBorder, RoundedCornerShape(9.dp))
+                                .combinedClickable(
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            onToggleSelectEntry(entry.id)
+                                        } else if (entry.type == ClipEntryType.IMAGE) {
+                                            onUploadScreenshot(entry.imageUri)
+                                        } else {
+                                            onPasteText(entry.text)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!isSelectionMode) onToggleSelectionMode()
+                                        onToggleSelectEntry(entry.id)
+                                    }
+                                )
                         ) {
-                            if (isSelected) {
-                                Text("✓", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = selectedFgColor(accentColor))
+                            if (entry.type == ClipEntryType.IMAGE) {
+                                val bmp = remember(entry.imageUri) {
+                                    ScreenshotClipboardHelper.loadThumbnail(context, entry.imageUri, 160)
+                                }
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = entry.label,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentPaste,
+                                        contentDescription = entry.label,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(22.dp).align(Alignment.Center)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.BottomCenter)
+                                        .background(Color(0x990B0E17))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = entry.label.ifBlank { "Screenshot" },
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                val cleanedText = remember(entry.text) {
+                                    entry.text.replace(Regex("\\s+"), " ").trim()
+                                }
+                                var fittedSp by remember(entry.id, cleanedText) {
+                                    mutableFloatStateOf(initialClipFontSizeSp(cleanedText.length))
+                                }
+                                val endPad = if (isSelectionMode || entry.pinned) 22.dp else 7.dp
+                                Text(
+                                    text = cleanedText,
+                                    fontSize = fittedSp.sp,
+                                    lineHeight = (fittedSp * 1.12f).sp,
+                                    color = pal.textPrimary,
+                                    overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { result ->
+                                        if (result.hasVisualOverflow && fittedSp > 5.2f) {
+                                            fittedSp = (fittedSp - 0.6f).coerceAtLeast(5.2f)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(start = 7.dp, top = 6.dp, end = endPad, bottom = 5.dp)
+                                )
+                            }
+
+                            // ONLY show pin icon when entry.pinned == true (NO pin icon on unpinned boxes)
+                            if (isSelectionMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) accentColor else Color(0xB01A1D28))
+                                        .border(1.dp, if (isSelected) accentColor else pal.border, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Text("✓", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = selectedFgColor(accentColor))
+                                    }
+                                }
+                            } else if (entry.pinned) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xCC161822))
+                                        .border(0.9.dp, accentColor, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_pin_clean),
+                                        contentDescription = "Pinned",
+                                        tint = accentColor,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
                             }
                         }
                     }
-
-                    if (entry.type == ClipEntryType.IMAGE) {
-                        val bmp = remember(entry.imageUri) {
-                            ScreenshotClipboardHelper.loadThumbnail(context, entry.imageUri, 120)
-                        }
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = entry.label,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.ContentPaste,
-                                contentDescription = entry.label,
-                                tint = accentColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (entry.pinned) "Pinned ${entry.label}" else entry.label.ifBlank { "Screenshot" },
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = pal.textPrimary,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "Tap to upload / attach",
-                                fontSize = 10.sp,
-                                color = accentColor,
-                                maxLines = 1
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = entry.text.replace("\n", " "),
-                            fontSize = 12.sp,
-                            color = pal.textPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    if (!isSelectionMode) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(if (entry.pinned) pal.selectedBg else pal.tileBg)
-                                .then(if (entry.pinned) Modifier.border(0.9.dp, accentColor, CircleShape) else Modifier)
-                                .clickable { onTogglePinEntry(entry.id) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_pin_clean),
-                                contentDescription = if (entry.pinned) "Unpin" else "Pin",
-                                tint = if (entry.pinned) accentColor else pal.textSecondary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(pal.tileBg)
-                                .clickable { onDeleteEntry(entry.id) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Delete",
-                                tint = Color(0xFFE53935),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
     }
+}
+
+private fun initialClipFontSizeSp(length: Int): Float = when {
+    length <= 36 -> 11.5f
+    length <= 75 -> 9.8f
+    length <= 130 -> 8.2f
+    length <= 220 -> 7.0f
+    else -> 5.8f
 }
 
 @Composable

@@ -4,6 +4,11 @@ import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -37,6 +42,8 @@ internal class ImePanelCallbacks(
     val onDeleteClipEntry: (String) -> Unit,
     val onDeleteSelectedClips: () -> Unit,
     val onClearUnpinnedClips: () -> Unit,
+    val hasAutoScreenshotAccess: () -> Boolean,
+    val onRequestAutoScreenshotAccess: () -> Unit,
     val getRecentScreenshotUri: () -> String?,
     val getRecentEmojis: () -> List<String>,
     val getSettingsCategory: () -> SettingsCategory,
@@ -514,6 +521,7 @@ internal object ImePanelBuilders {
         val entries = cb.getClipEntries()
         val inSelectMode = cb.isClipboardSelectionMode()
         val selectedIds = cb.getSelectedClipIds()
+        val hasAutoShot = cb.hasAutoScreenshotAccess()
 
         if (entries.isEmpty()) {
             val emptyBox = LinearLayout(ctx).apply {
@@ -533,14 +541,31 @@ internal object ImePanelBuilders {
                 text = "Copied text & screenshots appear here"
                 textSize = 11f
                 setTextColor(pal.textSecondary)
-                alpha = 0.65f
+                alpha = 0.7f
                 gravity = Gravity.CENTER
             })
+            if (!hasAutoShot) {
+                emptyBox.addView(TextView(ctx).apply {
+                    text = "Enable Auto-Screenshot Capture"
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(theme.accentInt)
+                    gravity = Gravity.CENTER
+                    setPadding((14 * density).toInt(), (7 * density).toInt(), (14 * density).toInt(), (7 * density).toInt())
+                    background = pillBg(pal.cardBg, theme.accentInt, 10f, density)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { cb.onRequestAutoScreenshotAccess() }
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = (10 * density).toInt()
+                    }
+                })
+            }
             container.addView(emptyBox)
             return
         }
 
-        // Slim header: clean count + Select pill when idle; compact multi-select bar only when active
+        // Slim header: clean count + Select pill when idle; compact multi-select bar when active
         val headerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -585,14 +610,22 @@ internal object ImePanelBuilders {
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(pal.textSecondary)
                 setPadding((4 * density).toInt(), 0, 0, 0)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
+            if (!hasAutoShot) {
+                addMiniPill("+ Auto Shot", pal.cardBg, theme.accentInt, theme.accentInt) {
+                    cb.onRequestAutoScreenshotAccess()
+                }
+            }
             addMiniPill("Select", pal.cardBg, pal.border, pal.textPrimary) {
                 cb.onToggleClipboardSelectionMode()
             }
         } else {
             val selCount = selectedIds.size
             val allSelected = selCount == entries.size && entries.isNotEmpty()
+            val allSelectedPinned = selCount > 0 && entries.filter { it.id in selectedIds }.all { it.pinned }
             addMiniPill(
                 if (allSelected) "None" else "All",
                 pal.cardBg,
@@ -601,11 +634,15 @@ internal object ImePanelBuilders {
                 weight = 1f
             ) { cb.onSelectAllClips() }
             addMiniPill(
-                if (selCount > 0) "Pin ($selCount)" else "Pin",
+                when {
+                    selCount > 0 && allSelectedPinned -> "Unpin ($selCount)"
+                    selCount > 0 -> "Pin ($selCount)"
+                    else -> "Pin"
+                },
                 pal.cardBg,
                 theme.accentInt,
                 theme.accentInt,
-                weight = 1f
+                weight = 1.05f
             ) { cb.onPinSelectedClips() }
             addMiniPill(
                 if (selCount > 0) "Delete ($selCount)" else "Delete",
@@ -627,32 +664,32 @@ internal object ImePanelBuilders {
         val scroll = ScrollView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val listCol = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
+        val grid = GridLayout(ctx).apply {
+            columnCount = 2
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+        val boxHeightPx = (68 * density).toInt()
+        val boxGapPx = (3 * density).toInt()
 
         for (entry in entries) {
             val isSelected = inSelectMode && (entry.id in selectedIds)
-            val rowBg = when {
+            val boxBg = when {
                 isSelected -> pal.selectedBg
                 entry.pinned -> pal.selectedBg
-                entry.type == ClipEntryType.IMAGE -> pal.selectedBg
                 else -> pal.cardBg
             }
-            val rowBorder = when {
+            val boxBorder = when {
                 isSelected || entry.pinned -> theme.accentInt
-                entry.type == ClipEntryType.IMAGE -> theme.accentInt
                 else -> pal.border
             }
 
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = pillBg(rowBg, rowBorder, 9f, density)
-                setPadding((8 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = (4 * density).toInt()
+            val box = FrameLayout(ctx).apply {
+                background = pillBg(boxBg, boxBorder, 9f, density)
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, 9f * density)
+                    }
                 }
                 isClickable = true
                 isFocusable = true
@@ -674,117 +711,195 @@ internal object ImePanelBuilders {
                 }
             }
 
+            if (entry.type == ClipEntryType.IMAGE) {
+                val bmp = ScreenshotClipboardHelper.loadThumbnail(ctx, entry.imageUri, 160)
+                if (bmp != null) {
+                    box.addView(ImageView(ctx).apply {
+                        setImageBitmap(bmp)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    })
+                } else {
+                    box.addView(ImageView(ctx).apply {
+                        setImageResource(R.drawable.ic_clipboard_clean)
+                        setColorFilter(theme.accentInt)
+                        layoutParams = FrameLayout.LayoutParams(
+                            (22 * density).toInt(),
+                            (22 * density).toInt(),
+                            Gravity.CENTER
+                        )
+                    })
+                }
+                box.addView(TextView(ctx).apply {
+                    text = entry.label.ifBlank { "Screenshot" }
+                    textSize = 9.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(AndroidColor.WHITE)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER_VERTICAL
+                    setBackgroundColor(AndroidColor.parseColor("#990B0E17"))
+                    setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM
+                    )
+                })
+            } else {
+                val endPadDp = if (inSelectMode || entry.pinned) 22 else 7
+                val cleaned = entry.text.replace(Regex("\\s+"), " ").trim()
+                val initialSp = initialClipTextSizeSp(cleaned.length)
+                val tv = TextView(ctx).apply {
+                    text = cleaned
+                    maxLines = 12
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, initialSp)
+                    setLineSpacing(0f, 0.90f)
+                    includeFontPadding = false
+                    breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+                    setTextColor(pal.textPrimary)
+                    gravity = Gravity.TOP or Gravity.START
+                    setPadding((7 * density).toInt(), (6 * density).toInt(), (endPadDp * density).toInt(), (5 * density).toInt())
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                }
+                attachAdaptiveClipTextSizer(tv, cleaned)
+                box.addView(tv)
+            }
+
+            // ONLY show pin icon when entry.pinned == true (NO pin icon on unpinned boxes)
             if (inSelectMode) {
-                row.addView(TextView(ctx).apply {
+                box.addView(TextView(ctx).apply {
                     text = if (isSelected) "✓" else ""
-                    textSize = 11.5f
+                    textSize = 10.5f
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(selectedFg(theme.accentInt))
                     gravity = Gravity.CENTER
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(if (isSelected) theme.accentInt else pal.tileBg)
+                        setColor(if (isSelected) theme.accentInt else AndroidColor.parseColor("#B01A1D28"))
                         setStroke(1, if (isSelected) theme.accentInt else pal.border)
                     }
-                    layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt()).apply {
-                        marginEnd = (7 * density).toInt()
-                    }
-                })
-            }
-
-            if (entry.type == ClipEntryType.IMAGE) {
-                val bmp = ScreenshotClipboardHelper.loadThumbnail(ctx, entry.imageUri, 120)
-                if (bmp != null) {
-                    row.addView(ImageView(ctx).apply {
-                        setImageBitmap(bmp)
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        layoutParams = LinearLayout.LayoutParams((40 * density).toInt(), (40 * density).toInt()).apply {
-                            marginEnd = (8 * density).toInt()
-                        }
-                    })
-                } else {
-                    row.addView(ImageView(ctx).apply {
-                        setImageResource(R.drawable.ic_clipboard_clean)
-                        setColorFilter(theme.accentInt)
-                        layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
-                            marginEnd = (8 * density).toInt()
-                        }
-                    })
-                }
-                val col = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        (18 * density).toInt(),
+                        (18 * density).toInt(),
+                        Gravity.TOP or Gravity.END
+                    ).apply {
+                        topMargin = (4 * density).toInt()
                         marginEnd = (4 * density).toInt()
                     }
-                }
-                col.addView(TextView(ctx).apply {
-                    text = if (entry.pinned) "Pinned ${entry.label}" else entry.label.ifBlank { "Screenshot" }
-                    textSize = 11.5f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(pal.textPrimary)
-                    maxLines = 1
                 })
-                col.addView(TextView(ctx).apply {
-                    text = "Tap to upload / attach"
-                    textSize = 10f
-                    setTextColor(theme.accentInt)
-                    maxLines = 1
-                })
-                row.addView(col)
-            } else {
-                row.addView(TextView(ctx).apply {
-                    text = entry.text.replace("\n", " ")
-                    maxLines = 2
-                    textSize = 12f
-                    setTextColor(pal.textPrimary)
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = (5 * density).toInt()
-                    }
-                })
-            }
-
-            if (!inSelectMode) {
-                val pinBtn = FrameLayout(ctx).apply {
+            } else if (entry.pinned) {
+                val pinBadge = FrameLayout(ctx).apply {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(if (entry.pinned) pal.selectedBg else pal.tileBg)
-                        if (entry.pinned) setStroke(1, theme.accentInt)
+                        setColor(AndroidColor.parseColor("#CC161822"))
+                        setStroke(1, theme.accentInt)
                     }
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = if (entry.pinned) "Unpin" else "Pin"
-                    setOnClickListener { cb.onTogglePinClip(entry.id) }
-                    layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (28 * density).toInt()).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        (18 * density).toInt(),
+                        (18 * density).toInt(),
+                        Gravity.TOP or Gravity.END
+                    ).apply {
+                        topMargin = (4 * density).toInt()
                         marginEnd = (4 * density).toInt()
                     }
                 }
-                pinBtn.addView(ImageView(ctx).apply {
+                pinBadge.addView(ImageView(ctx).apply {
                     setImageResource(R.drawable.ic_pin_clean)
-                    setColorFilter(if (entry.pinned) theme.accentInt else pal.textSecondary)
-                    layoutParams = FrameLayout.LayoutParams((14 * density).toInt(), (14 * density).toInt(), Gravity.CENTER)
+                    setColorFilter(theme.accentInt)
+                    layoutParams = FrameLayout.LayoutParams(
+                        (11 * density).toInt(),
+                        (11 * density).toInt(),
+                        Gravity.CENTER
+                    )
                 })
-                row.addView(pinBtn)
-
-                row.addView(TextView(ctx).apply {
-                    text = "✕"
-                    textSize = 12f
-                    setTextColor(AndroidColor.parseColor("#E53935"))
-                    gravity = Gravity.CENTER
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(pal.tileBg)
-                    }
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = "Delete"
-                    setOnClickListener { cb.onDeleteClipEntry(entry.id) }
-                    layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (28 * density).toInt())
-                })
+                box.addView(pinBadge)
             }
-            listCol.addView(row)
+
+            grid.addView(box, GridLayout.LayoutParams().apply {
+                width = 0
+                height = boxHeightPx
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(boxGapPx, boxGapPx, boxGapPx, boxGapPx)
+            })
         }
-        scroll.addView(listCol)
+
+        if (entries.size % 2 == 1) {
+            grid.addView(View(ctx), GridLayout.LayoutParams().apply {
+                width = 0
+                height = boxHeightPx
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(boxGapPx, boxGapPx, boxGapPx, boxGapPx)
+            })
+        }
+
+        scroll.addView(grid)
         container.addView(scroll)
+    }
+
+    private fun initialClipTextSizeSp(length: Int): Float = when {
+        length <= 36 -> 11.5f
+        length <= 75 -> 9.8f
+        length <= 130 -> 8.2f
+        length <= 220 -> 7.0f
+        else -> 5.8f
+    }
+
+    private fun attachAdaptiveClipTextSizer(tv: TextView, cleaned: String) {
+        if (cleaned.isEmpty()) return
+        val candidateSizes = floatArrayOf(11.5f, 10.5f, 9.5f, 8.5f, 7.5f, 6.5f, 5.8f, 5.2f)
+        var lastW = -1
+        var lastH = -1
+        tv.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val w = right - left
+            val h = bottom - top
+            if (w <= 0 || h <= 0 || (w == lastW && h == lastH)) return@addOnLayoutChangeListener
+            lastW = w
+            lastH = h
+            val availW = (w - tv.paddingLeft - tv.paddingRight).coerceAtLeast(1)
+            val availH = (h - tv.paddingTop - tv.paddingBottom).coerceAtLeast(1)
+            val metrics = tv.resources.displayMetrics
+            val measurePaint = TextPaint(tv.paint)
+
+            var chosenSp = candidateSizes.last()
+            var chosenMaxLines = 12
+            var matchedExact = false
+            for (sp in candidateSizes) {
+                measurePaint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, metrics)
+                val sl = StaticLayout.Builder.obtain(cleaned, 0, cleaned.length, measurePaint, availW)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(0f, 0.90f)
+                    .setIncludePad(false)
+                    .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                    .build()
+                if (sl.height <= availH) {
+                    chosenSp = sp
+                    chosenMaxLines = sl.lineCount.coerceAtLeast(1)
+                    matchedExact = true
+                    break
+                }
+            }
+            if (!matchedExact) {
+                measurePaint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, chosenSp, metrics)
+                val singleLineH = (measurePaint.fontSpacing * 0.90f).coerceAtLeast(1f)
+                chosenMaxLines = (availH / singleLineH).toInt().coerceIn(1, 14)
+            }
+
+            val targetPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, chosenSp, metrics)
+            if (kotlin.math.abs(tv.textSize - targetPx) > 0.4f || tv.maxLines != chosenMaxLines) {
+                tv.post {
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, chosenSp)
+                    tv.maxLines = chosenMaxLines
+                }
+            }
+        }
     }
 
     fun buildTextEditPanel(ctx: Context, container: LinearLayout, density: Float, cb: ImePanelCallbacks) {

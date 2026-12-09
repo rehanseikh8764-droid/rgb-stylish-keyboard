@@ -8,16 +8,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -85,25 +89,57 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
+    private var incomingIntentSignal by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIncomingIntent(intent, fromOnCreate = true)
         val requestMicOnStart = intent?.getBooleanExtra("request_mic_permission", false) == true
+        val requestTreeOnStart = intent?.getBooleanExtra("request_screenshot_tree", false) == true
         setContent {
             MyApplicationTheme(darkTheme = true) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = Color(0xFF0E0F14)
                 ) {
-                    KeyboardMainScreen(requestMicOnStart = requestMicOnStart)
+                    KeyboardMainScreen(
+                        requestMicOnStart = requestMicOnStart,
+                        requestScreenshotTreeOnStart = requestTreeOnStart,
+                        incomingIntentSignal = incomingIntentSignal
+                    )
                 }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent, fromOnCreate = false)
+        incomingIntentSignal++
+    }
+
+    private fun handleIncomingIntent(intent: Intent?, fromOnCreate: Boolean) {
+        if (intent == null) return
+        val imageUris = ScreenshotClipboardHelper.extractImageUrisFromIntent(intent)
+        if (imageUris.isNotEmpty()) {
+            for (u in imageUris) {
+                ScreenshotClipboardHelper.cachePickedImageAsScreenshot(this, u, "Screenshot")
+            }
+            if (!fromOnCreate) {
+                intent.removeExtra("request_screenshot_tree")
             }
         }
     }
 }
 
 @Composable
-fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
+fun KeyboardMainScreen(
+    requestMicOnStart: Boolean = false,
+    requestScreenshotTreeOnStart: Boolean = false,
+    incomingIntentSignal: Int = 0
+) {
     val context = LocalContext.current
     val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -131,6 +167,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
     var spellCheckWaveEnabled by remember { mutableStateOf(KeyboardPrefs.isSpellCheckWaveEnabled(context)) }
 
     var recentScreenshotUri by remember { mutableStateOf(KeyboardPrefs.getRecentScreenshotUri(context)) }
+    var hasAutoScreenshot by remember { mutableStateOf(KeyboardPrefs.hasScreenshotTreeUri(context)) }
     val uploadedScreenshots = remember { mutableStateListOf<Pair<String, Bitmap?>>() }
     var uploadStatusBadge by remember { mutableStateOf<String?>(null) }
 
@@ -167,12 +204,67 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
         }
     }
 
-    // Sync primary clip, shared prefs & Android 14+ ScreenCaptureCallback immediately on any screenshot
+    val screenshotTreeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            KeyboardPrefs.addScreenshotTreeUri(context, treeUri.toString())
+            hasAutoScreenshot = true
+            ScreenshotClipboardHelper.syncFromSafScreenshotTrees(context, onFirstGrant = true)
+            recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+            uploadStatusBadge = "Auto-screenshot capture enabled"
+        }
+    }
+
+    fun launchAutoScreenshotFolderPicker() {
+        val initialUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:Pictures/Screenshots"
+            )
+        } else {
+            null
+        }
+        try {
+            screenshotTreeLauncher.launch(initialUri)
+        } catch (_: Exception) {
+            screenshotTreeLauncher.launch(null)
+        }
+    }
+
+    LaunchedEffect(incomingIntentSignal) {
+        val curIntent = activity?.intent
+        if (curIntent?.getBooleanExtra("request_screenshot_tree", false) == true) {
+            curIntent.removeExtra("request_screenshot_tree")
+            launchAutoScreenshotFolderPicker()
+        } else if (curIntent?.getBooleanExtra("request_mic_permission", false) == true && !hasMicPermission) {
+            curIntent.removeExtra("request_mic_permission")
+            // handled below if needed
+        }
+        recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+    }
+
+    LaunchedEffect(requestScreenshotTreeOnStart) {
+        if (requestScreenshotTreeOnStart) {
+            activity?.intent?.removeExtra("request_screenshot_tree")
+            launchAutoScreenshotFolderPicker()
+        }
+    }
+
+    // Sync primary clip, SAF Screenshots folder, shared prefs & Android 14+ ScreenCaptureCallback immediately on any screenshot
     DisposableEffect(lifecycleOwner, context, activity) {
         val mainHandler = Handler(Looper.getMainLooper())
         val syncClipAndRefresh: () -> Unit = {
-            ScreenshotClipboardHelper.syncPrimaryClipEntries(context)
+            ScreenshotClipboardHelper.syncAllScreenshotSources(context)
             recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+            hasAutoScreenshot = KeyboardPrefs.hasScreenshotTreeUri(context)
         }
         val scheduleRetries: () -> Unit = {
             mainHandler.post(syncClipAndRefresh)
@@ -205,9 +297,29 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
         } catch (_: Exception) {
         }
 
+        val mediaObs = object : ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean) {
+                onChange(selfChange, null)
+            }
+
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                super.onChange(selfChange, uri)
+                scheduleRetries()
+            }
+        }
+        try {
+            context.contentResolver.registerContentObserver(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                true,
+                mediaObs
+            )
+        } catch (_: Exception) {
+        }
+
         val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             mainHandler.post {
                 recentScreenshotUri = KeyboardPrefs.getRecentScreenshotUri(context)
+                hasAutoScreenshot = KeyboardPrefs.hasScreenshotTreeUri(context)
                 rgbEnabled = KeyboardPrefs.isRgbEnabled(context)
                 reflectWaveEnabled = KeyboardPrefs.isReflectWaveEnabled(context)
                 borderGlowMode = KeyboardPrefs.getBorderGlowMode(context)
@@ -233,6 +345,10 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
             lifecycleOwner.lifecycle.removeObserver(observer)
             mainHandler.removeCallbacksAndMessages(null)
             KeyboardPrefs.prefs(context).unregisterOnSharedPreferenceChangeListener(prefsListener)
+            try {
+                context.contentResolver.unregisterContentObserver(mediaObs)
+            } catch (_: Exception) {
+            }
             try {
                 cm?.removePrimaryClipChangedListener(clipListener)
             } catch (_: Exception) {
@@ -1027,6 +1143,26 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
+                                .background(if (hasAutoScreenshot) Color(0xFF132D24) else Color(0xFF1D2030))
+                                .border(
+                                    0.7.dp,
+                                    if (hasAutoScreenshot) Color(0xFF00CC66) else activeTheme.accentColor,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { launchAutoScreenshotFolderPicker() }
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (hasAutoScreenshot) "Auto ✓" else "+ Auto Shot",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (hasAutoScreenshot) Color(0xFF00FF88) else Color.White
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0xFF1D2030))
                                 .border(0.7.dp, Color(0xFF32374E), RoundedCornerShape(8.dp))
                                 .clickable {
@@ -1034,12 +1170,12 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 }
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Pick Screenshot", tint = Color(0xFF00E5FF), modifier = Modifier.size(14.dp))
-                            Text("Pick Image", fontSize = 10.5.sp, color = Color.White)
+                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Pick Screenshot", tint = Color(0xFF00E5FF), modifier = Modifier.size(13.dp))
+                            Text("Pick", fontSize = 10.sp, color = Color.White)
                         }
                         Row(
                             modifier = Modifier
@@ -1055,12 +1191,12 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                                         uploadStatusBadge = "Screenshot captured — tap top bar pill"
                                     }
                                 }
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = "Test Screenshot", tint = activeTheme.accentColor, modifier = Modifier.size(14.dp))
-                            Text("Test Shot", fontSize = 10.5.sp, color = Color.White)
+                            Icon(Icons.Default.CameraAlt, contentDescription = "Test Screenshot", tint = activeTheme.accentColor, modifier = Modifier.size(13.dp))
+                            Text("Test", fontSize = 10.sp, color = Color.White)
                         }
                         if (testTextValue.text.isNotEmpty() || uploadedScreenshots.isNotEmpty()) {
                             Text(
@@ -1149,7 +1285,19 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                         }
                         BasicTextField(
                             value = testTextValue,
-                            onValueChange = { testTextValue = it },
+                            onValueChange = { nextVal ->
+                                val cursorOnlyMoved = nextVal.text == testTextValue.text && nextVal.selection != testTextValue.selection
+                                testTextValue = nextVal
+                                if (cursorOnlyMoved) {
+                                    currentWordRaw = ""
+                                    clauseRawWords.clear()
+                                    lastCommittedClauseEnglish = ""
+                                    lastCommittedGlideWord = ""
+                                    val before = nextVal.text.substring(0, nextVal.selection.start.coerceIn(0, nextVal.text.length))
+                                    previousCommittedWord = before.trimEnd().substringAfterLast(' ', "")
+                                    refreshSuggestions("")
+                                }
+                            },
                             textStyle = TextStyle(
                                 color = testBoxTextColor,
                                 fontSize = 16.sp,
@@ -1424,7 +1572,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                     if (word.isEmpty() || !autoConvertOnSpace || typingMode == TypingMode.ENGLISH) {
                         insertAtCursor(" ")
                         if (word.isNotEmpty()) {
-                            if (typingMode != TypingMode.ENGLISH || HinglishTranslator.isKnownValidWord(word)) {
+                            if (KeyboardPrefs.isLearnableWord(word)) {
                                 KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                             }
                             previousCommittedWord = word
@@ -1483,7 +1631,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             TypingMode.ENGLISH -> Unit
                         }
                     } else {
-                        if (word.isNotEmpty() && (typingMode != TypingMode.ENGLISH || HinglishTranslator.isKnownValidWord(word))) {
+                        if (KeyboardPrefs.isLearnableWord(word)) {
                             KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                         }
                         insertAtCursor(punct)
@@ -1533,7 +1681,7 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                             }
                             TypingMode.ENGLISH -> Unit
                         }
-                    } else if (word.isNotEmpty() && (typingMode != TypingMode.ENGLISH || HinglishTranslator.isKnownValidWord(word))) {
+                    } else if (KeyboardPrefs.isLearnableWord(word)) {
                         KeyboardPrefs.recordLearnedWord(context, word, previousCommittedWord)
                     }
                     insertAtCursor("\n")
@@ -1567,7 +1715,9 @@ fun KeyboardMainScreen(requestMicOnStart: Boolean = false) {
                     KeyboardPrefs.clearRecentScreenshot(context)
                     recentScreenshotUri = null
                     uploadStatusBadge = "Screenshot uploaded to Test Area"
-                }
+                },
+                hasAutoScreenshotAccess = hasAutoScreenshot,
+                onRequestAutoScreenshotAccess = { launchAutoScreenshotFolderPicker() }
             )
         }
     }

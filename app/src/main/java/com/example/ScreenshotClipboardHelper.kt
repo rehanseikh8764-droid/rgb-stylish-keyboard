@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.core.content.FileProvider
@@ -422,10 +423,43 @@ object ScreenshotClipboardHelper {
     }
 
     /**
-     * Reads current system clipboard.
+     * Reads current system clipboard + linked SAF Screenshots folders.
      * - Respects dismissed/cleared clips so deleted items NEVER reappear.
      * - Saves newly captured screenshots into persistent clipboard entries AND updates the top bar chip.
      */
+    fun syncAllScreenshotSources(context: Context): MutableList<ClipEntry> {
+        syncFromSafScreenshotTrees(context)
+        return syncPrimaryClipEntries(context)
+    }
+
+    private fun extractItemCandidateUris(item: ClipData.Item): List<Uri> {
+        val out = mutableListOf<Uri>()
+        item.uri?.let { out.add(it) }
+        item.intent?.let { intent ->
+            intent.data?.let { out.add(it) }
+            @Suppress("DEPRECATION")
+            val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            if (stream != null) out.add(stream)
+        }
+        val html = item.htmlText
+        if (!html.isNullOrBlank()) {
+            val match = Regex("""src\s*=\s*["'](content://[^"']+)["']""", RegexOption.IGNORE_CASE).find(html)
+            match?.groupValues?.getOrNull(1)?.let { src ->
+                runCatching { Uri.parse(src) }.getOrNull()?.let { out.add(it) }
+            }
+        }
+        val txt = item.text?.toString()?.trim()
+        if (!txt.isNullOrBlank() && txt.startsWith("content://") &&
+            (txt.contains("image", ignoreCase = true) ||
+                txt.contains("screenshot", ignoreCase = true) ||
+                txt.contains("media", ignoreCase = true) ||
+                txt.contains("smartcapture", ignoreCase = true))
+        ) {
+            runCatching { Uri.parse(txt) }.getOrNull()?.let { out.add(it) }
+        }
+        return out.distinct()
+    }
+
     fun syncPrimaryClipEntries(context: Context): MutableList<ClipEntry> {
         var list = loadClipEntries(context)
         try {
@@ -444,11 +478,8 @@ object ScreenshotClipboardHelper {
 
             for (i in 0 until clip.itemCount) {
                 val item = clip.getItemAt(i)
-                val uri = item.uri ?: item.text?.toString()?.trim()?.takeIf {
-                    it.startsWith("content://") && (it.contains("image", ignoreCase = true) || it.contains("screenshot", ignoreCase = true))
-                }?.let { Uri.parse(it) }
-
-                if (uri != null) {
+                val uris = extractItemCandidateUris(item)
+                for (uri in uris) {
                     val uriStr = uri.toString()
                     if (uriStr == dismissedUri) {
                         return list
@@ -494,6 +525,127 @@ object ScreenshotClipboardHelper {
         } catch (_: Exception) {
         }
         return list
+    }
+
+    fun syncFromSafScreenshotTrees(context: Context, onFirstGrant: Boolean = false): Boolean {
+        val treeUris = KeyboardPrefs.getScreenshotTreeUris(context)
+        if (treeUris.isEmpty()) return false
+
+        val prefs = KeyboardPrefs.prefs(context)
+        val seenRaw = prefs.getString(KeyboardPrefs.KEY_SEEN_SAF_DOC_IDS, "") ?: ""
+        val seenKeys = seenRaw.split("\u001F").filter { it.isNotBlank() }.toMutableList()
+        val seenSet = seenKeys.toMutableSet()
+        val nowMs = System.currentTimeMillis()
+        val lastSyncMs = prefs.getLong(KeyboardPrefs.KEY_LAST_SAF_SYNC_MS, 0L)
+        val recencyFloor = when {
+            onFirstGrant -> nowMs - 3 * 60_000L
+            lastSyncMs > 0L -> (lastSyncMs - 15_000L).coerceAtLeast(nowMs - 24 * 60 * 60_000L)
+            else -> nowMs - 10 * 60_000L
+        }
+
+        data class SafImageCandidate(val docId: String, val docUri: Uri, val lastMod: Long, val key: String)
+        val newCandidates = mutableListOf<SafImageCandidate>()
+
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+
+        fun scanFolderDoc(treeUri: Uri, folderDocId: String, allowSubdir: Boolean) {
+            try {
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderDocId)
+                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val modCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                    if (idCol < 0 || mimeCol < 0) return@use
+
+                    while (cursor.moveToNext()) {
+                        val docId = cursor.getString(idCol) ?: continue
+                        val name = if (nameCol >= 0) cursor.getString(nameCol) ?: "" else ""
+                        val mime = cursor.getString(mimeCol) ?: ""
+                        val lastMod = if (modCol >= 0) cursor.getLong(modCol) else 0L
+                        val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else 1L
+
+                        if (allowSubdir && mime == DocumentsContract.Document.MIME_TYPE_DIR &&
+                            name.equals("Screenshots", ignoreCase = true)
+                        ) {
+                            scanFolderDoc(treeUri, docId, false)
+                            continue
+                        }
+
+                        if (!mime.startsWith("image/", ignoreCase = true)) continue
+                        if (size <= 0L) continue
+                        if (name.startsWith(".pending", ignoreCase = true) ||
+                            name.startsWith(".trashed", ignoreCase = true) ||
+                            name.endsWith(".tmp", ignoreCase = true)
+                        ) continue
+                        if (lastMod > 0L && lastMod < recencyFloor) continue
+
+                        val uniqueKey = "$docId|$lastMod"
+                        if (uniqueKey !in seenSet) {
+                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                            newCandidates.add(SafImageCandidate(docId, docUri, lastMod, uniqueKey))
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        for (treeStr in treeUris) {
+            try {
+                val treeUri = Uri.parse(treeStr)
+                val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                scanFolderDoc(treeUri, rootDocId, allowSubdir = true)
+            } catch (_: Exception) {
+            }
+        }
+
+        if (newCandidates.isEmpty()) {
+            prefs.edit().putLong(KeyboardPrefs.KEY_LAST_SAF_SYNC_MS, nowMs).apply()
+            return false
+        }
+
+        var importedAny = false
+        val ordered = newCandidates.sortedBy { it.lastMod }.takeLast(3)
+        for (cand in ordered) {
+            val cached = cachePickedImageAsScreenshot(context, cand.docUri, "Screenshot")
+            if (cached != null) {
+                importedAny = true
+            }
+            if (cand.key !in seenSet) {
+                seenKeys.add(cand.key)
+                seenSet.add(cand.key)
+            }
+        }
+        val trimmedSeen = seenKeys.takeLast(80)
+        prefs.edit()
+            .putString(KeyboardPrefs.KEY_SEEN_SAF_DOC_IDS, trimmedSeen.joinToString("\u001F"))
+            .putLong(KeyboardPrefs.KEY_LAST_SAF_SYNC_MS, nowMs)
+            .apply()
+        return importedAny
+    }
+
+    fun extractImageUrisFromIntent(intent: Intent?): List<Uri> {
+        if (intent == null) return emptyList()
+        val action = intent.action
+        val out = mutableListOf<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            val single = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            if (single != null) out.add(single)
+        } else if (action == Intent.ACTION_SEND_MULTIPLE) {
+            @Suppress("DEPRECATION")
+            val list = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+            if (list != null) out.addAll(list)
+        }
+        return out
     }
 
     fun syncPrimaryClip(context: Context): MutableList<String> {

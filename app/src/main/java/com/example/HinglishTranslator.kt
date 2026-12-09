@@ -1407,10 +1407,11 @@ object HinglishTranslator {
         if (clean.length < 2) return emptyList()
 
         val collapsedQuery = collapseConsecutiveChars(clean)
+        val firstChar = clean.first()
         val maxDist = when {
             clean.length <= 3 -> 1.35f
-            clean.length <= 6 -> 2.1f
-            else -> 2.8f
+            clean.length <= 6 -> 2.0f
+            else -> 2.5f
         }
         val maxLenDiff = if (clean.length <= 4) 2 else 3
 
@@ -1421,6 +1422,8 @@ object HinglishTranslator {
         for (cand in candidates) {
             if (cand == clean) continue
             if (kotlin.math.abs(cand.length - clean.length) > maxLenDiff) continue
+            // Fast pre-filter: first letter must be exact or an adjacent QWERTY key
+            if (cand.first() != firstChar && keyDist(cand.first(), firstChar) > 1.25f) continue
             val dist = damerauLevenshteinWeighted(clean, cand)
             val collapsedDist = if (collapsedQuery != clean) {
                 damerauLevenshteinWeighted(collapsedQuery, cand) + 0.25f
@@ -1429,7 +1432,7 @@ object HinglishTranslator {
             }
             val bestDist = minOf(dist, collapsedDist)
             if (bestDist <= maxDist) {
-                val firstBonus = if (cand.first() == clean.first()) -0.25f else 0f
+                val firstBonus = if (cand.first() == firstChar) -0.25f else 0f
                 val priorityBonus = if (cand in commonPriorityWords) -0.15f else 0f
                 scored.add(cand to (bestDist + firstBonus + priorityBonus))
             }
@@ -1536,8 +1539,8 @@ object HinglishTranslator {
                 val prefixSugg = if (autoSuggestionsEnabled) {
                     suggestWordCompletions(word, limit, learnedWords).map { matchTypedCase(word, it) }
                 } else emptyList()
-                val corrections = if (autoSuggestionsEnabled && word.length >= 3 && !isKnownValidWord(word, learnedWords)) {
-                    spellCorrectionsForWord(word, 4, learnedWords)
+                val corrections = if (autoSuggestionsEnabled && prefixSugg.size < 2 && word.length >= 3 && !isKnownValidWord(word, learnedWords)) {
+                    spellCorrectionsForWord(word, 3, learnedWords)
                 } else emptyList()
                 (phraseRes + prefixSugg + corrections).distinctBy { it.lowercase() }.take(limit)
             }
@@ -1548,8 +1551,8 @@ object HinglishTranslator {
                     val relatedNext = (learnedBigrams[lower].orEmpty() + nextWordEnglishMap[lower].orEmpty())
                         .map { matchTypedCase(word, it) }
                     val isKnownComplete = isKnownValidWord(word, learnedWords)
-                    val corrections = if (!isKnownComplete && word.length >= 2) {
-                        spellCorrectionsForWord(word, 5, learnedWords)
+                    val corrections = if (!isKnownComplete && comps.size < 3 && word.length in 2..14) {
+                        spellCorrectionsForWord(word, 4, learnedWords)
                     } else {
                         emptyList()
                     }

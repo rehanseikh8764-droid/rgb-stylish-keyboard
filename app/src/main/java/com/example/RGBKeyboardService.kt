@@ -14,6 +14,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -80,13 +81,16 @@ class RGBKeyboardService : InputMethodService() {
     private var tapColorCounter = 0
     private var lastWaveTapTimeMs = 0L
 
-    // Live composing & suggestion state
+    // Live composing & suggestion state + cursor synchronization
     private val currentWordRaw = StringBuilder()
     private val clauseRawWords = mutableListOf<String>()
     private var lastCommittedClauseEnglish = ""
     private var lastCommittedGlideWord = ""
     private var previousCommittedWord = ""
     private var currentSuggestions: List<String> = emptyList()
+    private var trackedCursorStart = 0
+    private var trackedCursorEnd = 0
+    private var lastSelfEditUptimeMs = 0L
 
     // Glide swipe state (with corner/dwell samples)
     private var glideTrackingStarted = false
@@ -124,7 +128,11 @@ class RGBKeyboardService : InputMethodService() {
     }
     private val mediaObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            super.onChange(selfChange)
+            onChange(selfChange, null)
+        }
+
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            super.onChange(selfChange, uri)
             mainHandler.post { scheduleClipboardSyncRetries() }
         }
     }
@@ -134,12 +142,14 @@ class RGBKeyboardService : InputMethodService() {
         mainHandler.post {
             if (key == KeyboardPrefs.KEY_RECENT_SCREENSHOT_URI ||
                 key == KeyboardPrefs.KEY_RECENT_SCREENSHOT_TIME ||
-                key == KeyboardPrefs.KEY_RECENT_SCREENSHOT_LABEL
+                key == KeyboardPrefs.KEY_RECENT_SCREENSHOT_LABEL ||
+                key == KeyboardPrefs.KEY_SCREENSHOT_TREE_URIS ||
+                key == "clip_entries_v2"
             ) {
+                loadClipboardHistory()
                 if (panelMode == ImePanelMode.KEYBOARD) {
                     refreshTopSuggestionBarOnly()
                 } else if (panelMode == ImePanelMode.CLIPBOARD) {
-                    loadClipboardHistory()
                     rebuildAllUi()
                 }
             } else {
@@ -324,7 +334,7 @@ class RGBKeyboardService : InputMethodService() {
         try {
             val prevSc = KeyboardPrefs.getRecentScreenshotUri(this)
             val prevIds = clipEntries.map { it.id }
-            val updated = ScreenshotClipboardHelper.syncPrimaryClipEntries(this)
+            val updated = ScreenshotClipboardHelper.syncAllScreenshotSources(this)
             clipEntries.clear()
             clipEntries.addAll(updated)
             selectedClipIds.retainAll(clipEntries.map { it.id }.toSet())
@@ -425,10 +435,15 @@ class RGBKeyboardService : InputMethodService() {
             val root = FixedHeightFrameLayout(this, heightPx).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx)
                 setBackgroundColor(palRootBg())
+                windowFocusChangedHandler = { hasFocus ->
+                    if (hasFocus) {
+                        scheduleClipboardSyncRetries()
+                    }
+                }
             }
             rootLayout = root
 
-            val swipeSlopPx = 24f * density
+            val swipeSlopPx = 44f * density
             root.glideInterceptHandler = { ev -> handleGlideIntercept(ev, swipeSlopPx) }
             root.glideTouchHandler = { ev -> handleGlideTouch(ev) }
 
@@ -522,8 +537,16 @@ class RGBKeyboardService : InputMethodService() {
                 }
                 return false
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Multi-finger rapid thumb typing must immediately yield back to individual key taps
+                glideTrackingStarted = false
+                glideActive = false
+                glideSamples.clear()
+                rgbBorderOverlay?.clearGlideTrail()
+                return false
+            }
             MotionEvent.ACTION_MOVE -> {
-                if (!glideTrackingStarted) return false
+                if (!glideTrackingStarted || ev.pointerCount > 1) return false
                 if (glideActive) return true
                 val dist = hypot(ev.x - glideDownX, ev.y - glideDownY)
                 if (dist > swipeSlopPx) {
@@ -615,6 +638,10 @@ class RGBKeyboardService : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        trackedCursorStart = attribute?.initialSelStart?.coerceAtLeast(0) ?: 0
+        trackedCursorEnd = attribute?.initialSelEnd?.coerceAtLeast(0) ?: trackedCursorStart
+        resetComposingBuffers()
+        scheduleClipboardSyncRetries()
         if (isInputViewShown) {
             mainHandler.post { rebuildAllUi() }
         }
@@ -625,6 +652,8 @@ class RGBKeyboardService : InputMethodService() {
             super.onStartInputView(info, restarting)
             setCandidatesViewShown(false)
             syncPrefsFromStorage()
+            trackedCursorStart = info?.initialSelStart?.coerceAtLeast(0) ?: 0
+            trackedCursorEnd = info?.initialSelEnd?.coerceAtLeast(0) ?: trackedCursorStart
             transientTopStatus = null
             isListeningVoice = false
             resetComposingBuffers()
@@ -632,6 +661,51 @@ class RGBKeyboardService : InputMethodService() {
             rebuildAllUi()
         } catch (e: Exception) {
             e.printStackTrace()
+        }
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        val prevTrackedStart = trackedCursorStart
+        val prevTrackedEnd = trackedCursorEnd
+        trackedCursorStart = newSelStart
+        trackedCursorEnd = newSelEnd
+
+        val now = SystemClock.uptimeMillis()
+        val isRecentSelfEdit = (now - lastSelfEditUptimeMs) < 320L
+        val jumpedOutsideCandidates = candidatesStart >= 0 &&
+            (newSelStart < candidatesStart || newSelStart > candidatesEnd)
+        val selectionSpanChanged = newSelStart != newSelEnd
+        val externalCursorMove = !isRecentSelfEdit && (newSelStart != prevTrackedStart || newSelEnd != prevTrackedEnd)
+
+        if (selectionSpanChanged || jumpedOutsideCandidates || externalCursorMove) {
+            val ic = currentInputConnection
+            if (candidatesStart >= 0 || candidatesEnd >= 0) {
+                ic?.finishComposingText()
+            }
+            val hadActiveState = currentWordRaw.isNotEmpty() ||
+                clauseRawWords.isNotEmpty() ||
+                lastCommittedClauseEnglish.isNotEmpty() ||
+                lastCommittedGlideWord.isNotEmpty()
+            currentWordRaw.clear()
+            clauseRawWords.clear()
+            lastCommittedClauseEnglish = ""
+            lastCommittedGlideWord = ""
+            val before = ic?.getTextBeforeCursor(40, 0)?.toString().orEmpty()
+            previousCommittedWord = before.trimEnd().substringAfterLast(' ', "")
+            if (hadActiveState || previousCommittedWord.isNotEmpty()) {
+                updateLiveSuggestions()
+            } else if (currentSuggestions.isNotEmpty()) {
+                currentSuggestions = emptyList()
+                refreshTopSuggestionBarOnly()
+            }
         }
     }
 
@@ -829,6 +903,14 @@ class RGBKeyboardService : InputMethodService() {
             rebuildAllUi()
         },
         getRecentScreenshotUri = { KeyboardPrefs.getRecentScreenshotUri(this) },
+        hasAutoScreenshotAccess = { KeyboardPrefs.hasScreenshotTreeUri(this) },
+        onRequestAutoScreenshotAccess = {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra("request_screenshot_tree", true)
+            }
+            startActivity(intent)
+        },
         getRecentEmojis = { KeyboardPrefs.getRecentEmojis(this) },
         getSettingsCategory = { settingsCategory },
         setSettingsCategory = { settingsCategory = it },
@@ -1021,6 +1103,7 @@ class RGBKeyboardService : InputMethodService() {
                 rebuildAllUi()
             }
         }
+        rgbBorderOverlay?.invalidateKeyRects()
     }
 
     private fun refreshTopSuggestionBarOnly() {
@@ -1573,14 +1656,21 @@ class RGBKeyboardService : InputMethodService() {
         trackForGlide: Boolean,
         textSizeSp: Float = 22f
     ): View {
-        val keyLayout = FrameLayout(this).apply {
-            background = createIdleKeyBackground(palKeyBg(), 7f)
+        // Outer wrapper fills 100% of key-row width (zero inter-key dead zones for ultra-light rapid typing)
+        val touchWrapper = FrameLayout(this).apply {
             isClickable = true
             isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, rowHeight, weight).apply {
-                setMargins(hGap, 0, hGap, 0)
-            }
+            setPadding(hGap, 0, hGap, 0)
+            layoutParams = LinearLayout.LayoutParams(0, rowHeight, weight)
         }
+        val keyLayout = FrameLayout(this).apply {
+            background = createIdleKeyBackground(palKeyBg(), 7f)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        touchWrapper.addView(keyLayout)
         registeredKeyViews.add(keyLayout)
         if (trackForGlide && k.length == 1 && (k[0] in 'a'..'z' || k[0] in 'A'..'Z')) {
             registeredLetterKeys.add(k to keyLayout)
@@ -1612,13 +1702,13 @@ class RGBKeyboardService : InputMethodService() {
             })
         }
 
-        keyLayout.setOnTouchListener { v, event ->
+        touchWrapper.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    showKeyPopup(v, k)
-                    KeyFeedbackHelper.trigger(this, v, keySoundEnabled, keyVibrationEnabled)
-                    val tapAccent = triggerSequentialRgbWave(v)
-                    if (rgbEnabled && reflectWaveEnabled) rgbBorderOverlay?.setPressedKey(v, tapAccent)
+                    showKeyPopup(keyLayout, k)
+                    KeyFeedbackHelper.trigger(this, keyLayout, keySoundEnabled, keyVibrationEnabled)
+                    val tapAccent = triggerSequentialRgbWave(keyLayout)
+                    if (rgbEnabled && reflectWaveEnabled) rgbBorderOverlay?.setPressedKey(keyLayout, tapAccent)
                 }
                 MotionEvent.ACTION_UP -> {
                     hideKeyPopup()
@@ -1635,11 +1725,15 @@ class RGBKeyboardService : InputMethodService() {
             true
         }
 
-        return keyLayout
+        return touchWrapper
     }
 
     private fun sendCursorDpadEvent(keyCode: Int) {
         val ic = currentInputConnection ?: return
+        finalizeComposingWordIfNeeded()
+        ic.finishComposingText()
+        resetComposingBuffers()
+        lastSelfEditUptimeMs = SystemClock.uptimeMillis()
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
     }
@@ -1964,6 +2058,7 @@ class RGBKeyboardService : InputMethodService() {
     private fun handleCharacterPress(k: String) {
         val ic = currentInputConnection ?: return
         lastCommittedGlideWord = ""
+        lastSelfEditUptimeMs = SystemClock.uptimeMillis()
         val isLetter = !isSymbolsMode && k.length == 1 && (k[0] in 'a'..'z' || k[0] in 'A'..'Z')
 
         if (!isLetter) {
@@ -1980,9 +2075,10 @@ class RGBKeyboardService : InputMethodService() {
 
         val c = if (isUppercase) k[0].uppercaseChar() else k[0]
         if (currentTypingMode == TypingMode.ENGLISH) {
+            // Direct commit (never setComposingText) eliminates Chromium/Chrome cursor snap-back after manual cursor moves
             currentWordRaw.append(c)
-            val styledWord = UnicodeFontUtil.convert(currentWordRaw.toString(), currentFontStyle)
-            ic.setComposingText(styledWord, 1)
+            val styledChar = UnicodeFontUtil.convert(c.toString(), currentFontStyle)
+            ic.commitText(styledChar, 1)
             updateLiveSuggestions()
         } else {
             currentWordRaw.append(c)
@@ -1993,12 +2089,7 @@ class RGBKeyboardService : InputMethodService() {
 
     private fun recordLearnedWordIfValid(rawWord: String, prevWord: String) {
         val clean = rawWord.trim()
-        if (clean.length < 2) return
-        if (currentTypingMode == TypingMode.ENGLISH) {
-            if (HinglishTranslator.isKnownValidWord(clean)) {
-                KeyboardPrefs.recordLearnedWord(this, clean, prevWord)
-            }
-        } else {
+        if (KeyboardPrefs.isLearnableWord(clean)) {
             KeyboardPrefs.recordLearnedWord(this, clean, prevWord)
         }
     }
@@ -2018,9 +2109,13 @@ class RGBKeyboardService : InputMethodService() {
 
     private fun commitSuggestionCandidate(candidate: String) {
         val ic = currentInputConnection ?: return
+        lastSelfEditUptimeMs = SystemClock.uptimeMillis()
 
         if (lastCommittedGlideWord.isNotEmpty() && currentWordRaw.isEmpty()) {
-            ic.deleteSurroundingText(lastCommittedGlideWord.length, 0)
+            val before = ic.getTextBeforeCursor(lastCommittedGlideWord.length + 2, 0)?.toString().orEmpty()
+            if (before.endsWith(lastCommittedGlideWord)) {
+                ic.deleteSurroundingText(lastCommittedGlideWord.length, 0)
+            }
             val replacement = if (currentTypingMode == TypingMode.ENGLISH) {
                 UnicodeFontUtil.convert(candidate, currentFontStyle) + " "
             } else {
@@ -2036,6 +2131,13 @@ class RGBKeyboardService : InputMethodService() {
 
         when (currentTypingMode) {
             TypingMode.ENGLISH -> {
+                val styledPrefix = UnicodeFontUtil.convert(currentWordRaw.toString(), currentFontStyle)
+                if (styledPrefix.isNotEmpty()) {
+                    val before = ic.getTextBeforeCursor(styledPrefix.length + 2, 0)?.toString().orEmpty()
+                    if (before.endsWith(styledPrefix)) {
+                        ic.deleteSurroundingText(styledPrefix.length, 0)
+                    }
+                }
                 val styled = UnicodeFontUtil.convert(candidate, currentFontStyle)
                 ic.commitText(withSpellWave("$styled "), 1)
                 KeyboardPrefs.recordLearnedWord(this, candidate, previousCommittedWord)
@@ -2056,7 +2158,10 @@ class RGBKeyboardService : InputMethodService() {
                 ic.setComposingText("", 1)
                 ic.finishComposingText()
                 if (lastCommittedClauseEnglish.isNotEmpty()) {
-                    ic.deleteSurroundingText(lastCommittedClauseEnglish.length, 0)
+                    val before = ic.getTextBeforeCursor(lastCommittedClauseEnglish.length + 2, 0)?.toString().orEmpty()
+                    if (before.endsWith(lastCommittedClauseEnglish)) {
+                        ic.deleteSurroundingText(lastCommittedClauseEnglish.length, 0)
+                    }
                 }
                 val newText = "$candidate "
                 ic.commitText(withSpellWave(newText), 1)
@@ -2073,19 +2178,35 @@ class RGBKeyboardService : InputMethodService() {
         val ic = currentInputConnection ?: return
         val word = currentWordRaw.toString()
         lastCommittedGlideWord = ""
+        lastSelfEditUptimeMs = SystemClock.uptimeMillis()
 
         if (word.isEmpty()) {
+            ic.finishComposingText()
             ic.commitText(" ", 1)
             return
         }
 
-        if (currentTypingMode == TypingMode.ENGLISH || !autoConvertOnSpace) {
-            val outWord = if (currentTypingMode == TypingMode.ENGLISH) {
-                UnicodeFontUtil.convert(word, currentFontStyle)
+        if (currentTypingMode == TypingMode.ENGLISH) {
+            if (spellCheckWaveEnabled && currentFontStyle == FontStyle.NORMAL) {
+                val before = ic.getTextBeforeCursor(word.length + 2, 0)?.toString().orEmpty()
+                if (before.endsWith(word)) {
+                    ic.deleteSurroundingText(word.length, 0)
+                    ic.commitText(withSpellWave("$word "), 1)
+                } else {
+                    ic.commitText(" ", 1)
+                }
             } else {
-                word
+                ic.commitText(" ", 1)
             }
-            ic.commitText(withSpellWave("$outWord "), 1)
+            recordLearnedWordIfValid(word, previousCommittedWord)
+            previousCommittedWord = word
+            currentWordRaw.clear()
+            updateLiveSuggestions()
+            return
+        }
+
+        if (!autoConvertOnSpace) {
+            ic.commitText("$word ", 1)
             recordLearnedWordIfValid(word, previousCommittedWord)
             previousCommittedWord = word
             currentWordRaw.clear()
@@ -2109,7 +2230,10 @@ class RGBKeyboardService : InputMethodService() {
                 ic.setComposingText("", 1)
                 ic.finishComposingText()
                 if (lastCommittedClauseEnglish.isNotEmpty()) {
-                    ic.deleteSurroundingText(lastCommittedClauseEnglish.length, 0)
+                    val before = ic.getTextBeforeCursor(lastCommittedClauseEnglish.length + 2, 0)?.toString().orEmpty()
+                    if (before.endsWith(lastCommittedClauseEnglish)) {
+                        ic.deleteSurroundingText(lastCommittedClauseEnglish.length, 0)
+                    }
                 }
                 val committed = "$fullEnglish "
                 ic.commitText(withSpellWave(committed), 1)
@@ -2126,6 +2250,7 @@ class RGBKeyboardService : InputMethodService() {
     private fun handlePunctuation(punct: String) {
         val ic = currentInputConnection ?: return
         val word = currentWordRaw.toString()
+        lastSelfEditUptimeMs = SystemClock.uptimeMillis()
         if (word.isNotEmpty() && autoConvertOnSpace && currentTypingMode != TypingMode.ENGLISH) {
             when (currentTypingMode) {
                 TypingMode.HINGLISH_TO_HINDI -> {
@@ -2140,7 +2265,10 @@ class RGBKeyboardService : InputMethodService() {
                     ic.setComposingText("", 1)
                     ic.finishComposingText()
                     if (lastCommittedClauseEnglish.isNotEmpty()) {
-                        ic.deleteSurroundingText(lastCommittedClauseEnglish.length, 0)
+                        val before = ic.getTextBeforeCursor(lastCommittedClauseEnglish.length + 2, 0)?.toString().orEmpty()
+                        if (before.endsWith(lastCommittedClauseEnglish)) {
+                            ic.deleteSurroundingText(lastCommittedClauseEnglish.length, 0)
+                        }
                     }
                     ic.commitText(withSpellWave(fullEnglish), 1)
                     KeyboardPrefs.recordLearnedWord(this, word, previousCommittedWord)
@@ -2148,12 +2276,11 @@ class RGBKeyboardService : InputMethodService() {
                 TypingMode.ENGLISH -> Unit
             }
         } else if (word.isNotEmpty()) {
-            val outWord = if (currentTypingMode == TypingMode.ENGLISH) {
-                UnicodeFontUtil.convert(word, currentFontStyle)
+            if (currentTypingMode == TypingMode.ENGLISH) {
+                ic.finishComposingText()
             } else {
-                word
+                ic.commitText(withSpellWave(word), 1)
             }
-            ic.commitText(withSpellWave(outWord), 1)
             recordLearnedWordIfValid(word, previousCommittedWord)
         }
         if (punct.isNotEmpty()) {
@@ -2166,13 +2293,13 @@ class RGBKeyboardService : InputMethodService() {
     private fun finalizeComposingWordIfNeeded() {
         val ic = currentInputConnection ?: return
         if (currentWordRaw.isNotEmpty()) {
+            lastSelfEditUptimeMs = SystemClock.uptimeMillis()
             val raw = currentWordRaw.toString()
-            val outWord = if (currentTypingMode == TypingMode.ENGLISH) {
-                UnicodeFontUtil.convert(raw, currentFontStyle)
+            if (currentTypingMode == TypingMode.ENGLISH) {
+                ic.finishComposingText()
             } else {
-                raw
+                ic.commitText(withSpellWave(raw), 1)
             }
-            ic.commitText(withSpellWave(outWord), 1)
             recordLearnedWordIfValid(raw, previousCommittedWord)
             currentWordRaw.clear()
             currentSuggestions = emptyList()
@@ -2183,20 +2310,26 @@ class RGBKeyboardService : InputMethodService() {
         val ic = currentInputConnection ?: return
         try {
             lastCommittedGlideWord = ""
+            lastSelfEditUptimeMs = SystemClock.uptimeMillis()
             if (currentWordRaw.isNotEmpty()) {
+                val removedChar = currentWordRaw[currentWordRaw.length - 1]
                 currentWordRaw.deleteCharAt(currentWordRaw.length - 1)
-                if (currentWordRaw.isEmpty()) {
+                if (currentTypingMode == TypingMode.ENGLISH) {
+                    val dropLen = UnicodeFontUtil.convert(removedChar.toString(), currentFontStyle).length
+                    ic.deleteSurroundingText(dropLen, 0)
+                    if (currentWordRaw.isEmpty()) {
+                        currentSuggestions = emptyList()
+                        refreshTopSuggestionBarOnly()
+                    } else {
+                        updateLiveSuggestions()
+                    }
+                } else if (currentWordRaw.isEmpty()) {
                     ic.setComposingText("", 1)
                     ic.finishComposingText()
                     currentSuggestions = emptyList()
                     refreshTopSuggestionBarOnly()
                 } else {
-                    val displayWord = if (currentTypingMode == TypingMode.ENGLISH) {
-                        UnicodeFontUtil.convert(currentWordRaw.toString(), currentFontStyle)
-                    } else {
-                        currentWordRaw.toString()
-                    }
-                    ic.setComposingText(displayWord, 1)
+                    ic.setComposingText(currentWordRaw.toString(), 1)
                     updateLiveSuggestions()
                 }
                 return

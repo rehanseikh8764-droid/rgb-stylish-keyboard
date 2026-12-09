@@ -234,9 +234,14 @@ object KeyboardPrefs {
     const val KEY_SPELL_CHECK_WAVE = "spell_check_wave_enabled"
     const val KEY_LEARNED_WORDS = "user_learned_words_v1"
     const val KEY_LEARNED_BIGRAMS = "user_learned_bigrams_v1"
+    const val KEY_SCREENSHOT_TREE_URIS = "screenshot_tree_uris_v1"
+    const val KEY_LAST_SAF_SYNC_MS = "last_saf_screenshot_sync_ms"
+    const val KEY_SEEN_SAF_DOC_IDS = "seen_saf_doc_ids_v1"
 
     @Volatile
     private var cachedLearnedWords: MutableMap<String, Int>? = null
+    @Volatile
+    private var cachedRankedWordsList: List<String>? = null
     @Volatile
     private var cachedBigrams: MutableMap<String, MutableList<String>>? = null
 
@@ -398,6 +403,34 @@ object KeyboardPrefs {
             .apply()
     }
 
+    fun getScreenshotTreeUris(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_SCREENSHOT_TREE_URIS, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\u001F").filter { it.isNotBlank() }
+    }
+
+    fun hasScreenshotTreeUri(context: Context): Boolean =
+        getScreenshotTreeUris(context).isNotEmpty()
+
+    fun addScreenshotTreeUri(context: Context, uriStr: String) {
+        if (uriStr.isBlank()) return
+        val list = getScreenshotTreeUris(context).toMutableList()
+        list.remove(uriStr)
+        list.add(0, uriStr)
+        prefs(context).edit()
+            .putString(KEY_SCREENSHOT_TREE_URIS, list.take(5).joinToString("\u001F"))
+            .apply()
+    }
+
+    fun removeScreenshotTreeUri(context: Context, uriStr: String) {
+        val list = getScreenshotTreeUris(context).toMutableList()
+        if (list.remove(uriStr)) {
+            prefs(context).edit()
+                .putString(KEY_SCREENSHOT_TREE_URIS, list.joinToString("\u001F"))
+                .apply()
+        }
+    }
+
     fun isRgbEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_RGB_ENABLED, true)
 
@@ -421,6 +454,28 @@ object KeyboardPrefs {
         prefs(context).edit().putBoolean(KEY_SPELL_CHECK_WAVE, enabled).apply()
     }
 
+    fun isLearnableWord(raw: String): Boolean {
+        val clean = raw.trim().trim('.', ',', '!', '?', ':', ';', '"', '\'', '(', ')')
+        if (clean.length !in 2..26) return false
+        if (!clean.any { it.isLetter() }) return false
+        if (clean.any { it in '\u0900'..'\u097F' }) return true
+        // Filter random keyboard mashing (4+ identical consecutive chars or 7+ consonant-only letters)
+        var repeatRun = 1
+        for (i in 1 until clean.length) {
+            if (clean[i].lowercaseChar() == clean[i - 1].lowercaseChar()) {
+                repeatRun++
+                if (repeatRun >= 4) return false
+            } else {
+                repeatRun = 1
+            }
+        }
+        val asciiLetters = clean.filter { it in 'a'..'z' || it in 'A'..'Z' }.lowercase()
+        if (asciiLetters.length >= 7 && asciiLetters.none { it in "aeiouy" }) {
+            return false
+        }
+        return true
+    }
+
     @Synchronized
     fun getLearnedWordCounts(context: Context): Map<String, Int> {
         cachedLearnedWords?.let { return it }
@@ -433,7 +488,7 @@ object KeyboardPrefs {
                     val obj = arr.optJSONObject(i) ?: continue
                     val w = obj.optString("w").trim()
                     val c = obj.optInt("c", 1).coerceAtLeast(1)
-                    if (w.length >= 2) {
+                    if (isLearnableWord(w)) {
                         map[w] = c
                     }
                 }
@@ -446,11 +501,13 @@ object KeyboardPrefs {
 
     @Synchronized
     fun getLearnedWordsRanked(context: Context): List<String> {
+        cachedRankedWordsList?.let { return it }
         val map = getLearnedWordCounts(context)
-        return map.entries
-            .filter { it.value >= 2 }
+        val ranked = map.entries
             .sortedByDescending { it.value }
             .map { it.key }
+        cachedRankedWordsList = ranked
+        return ranked
     }
 
     @Synchronized
@@ -482,7 +539,7 @@ object KeyboardPrefs {
     @Synchronized
     fun recordLearnedWord(context: Context, rawWord: String, previousWord: String = "") {
         val clean = rawWord.trim().trim('.', ',', '!', '?', ':', ';', '"', '\'', '(', ')')
-        if (clean.length < 2 || !clean.any { it.isLetter() }) return
+        if (!isLearnableWord(clean)) return
 
         val currentMap = LinkedHashMap(getLearnedWordCounts(context))
         val existingKey = currentMap.keys.firstOrNull { it.equals(clean, ignoreCase = false) }
@@ -505,6 +562,7 @@ object KeyboardPrefs {
             }
             cachedLearnedWords = reordered
         }
+        cachedRankedWordsList = null
 
         try {
             val arr = org.json.JSONArray()

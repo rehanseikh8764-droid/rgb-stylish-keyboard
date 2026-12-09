@@ -150,7 +150,9 @@ fun InteractiveRgbKeyboardPreview(
     currentText: String,
     recentScreenshotUri: String?,
     onDismissScreenshot: () -> Unit,
-    onUploadScreenshot: (String) -> Unit
+    onUploadScreenshot: (String) -> Unit,
+    hasAutoScreenshotAccess: Boolean = false,
+    onRequestAutoScreenshotAccess: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -202,7 +204,7 @@ fun InteractiveRgbKeyboardPreview(
     }
 
     fun syncClipboardHistory() {
-        val updated = ScreenshotClipboardHelper.syncPrimaryClipEntries(context)
+        val updated = ScreenshotClipboardHelper.syncAllScreenshotSources(context)
         clipEntries.clear()
         clipEntries.addAll(updated)
         val validIds = updated.map { it.id }.toSet()
@@ -228,7 +230,7 @@ fun InteractiveRgbKeyboardPreview(
     val ambientBorderStrokePx = with(density) { 1.15.dp.toPx() }
     val ambientGlowStrokePx = with(density) { 2.15.dp.toPx() }
     val glowStrokePx = with(density) { 1.85.dp.toPx() }
-    val swipeSlopPx = with(density) { 24.dp.toPx() }
+    val swipeSlopPx = with(density) { 44.dp.toPx() }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -647,6 +649,8 @@ fun InteractiveRgbKeyboardPreview(
                             selectedIds = selectedClipIds.toSet(),
                             isWhiteMode = isWhiteMode,
                             accentColor = activeTheme.accentColor,
+                            hasAutoScreenshotAccess = hasAutoScreenshotAccess,
+                            onRequestAutoScreenshotAccess = onRequestAutoScreenshotAccess,
                             onToggleSelectionMode = {
                                 clipboardSelectionMode = !clipboardSelectionMode
                                 if (!clipboardSelectionMode) selectedClipIds.clear()
@@ -850,6 +854,12 @@ fun InteractiveRgbKeyboardPreview(
 
                                                 while (true) {
                                                     val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                    if (event.changes.count { it.pressed } > 1) {
+                                                        dragging = false
+                                                        isGlideDragging = false
+                                                        glideTrail.clear()
+                                                        break
+                                                    }
                                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                                     if (!change.pressed) {
                                                         if (dragging) {
